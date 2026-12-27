@@ -1,6 +1,7 @@
 package onvif
 
 import (
+	"fmt"
 	"net/url"
 	"testing"
 )
@@ -259,5 +260,34 @@ func TestResolveEventAddress_DockerInternalIP(t *testing.T) {
 
 	if got != want {
 		t.Fatalf("unexpected resolved address: got %q want %q", got, want)
+	}
+}
+
+func TestParseMotionEvents_ValueBeforeName(t *testing.T) {
+	// Event from Tapo C200, firmware 1.3.17
+	const format = `<wsnt:NotificationMessage>
+<wsnt:Topic Dialect="http://www.onvif.org/ver10/tev/topicExpression/ConcreteSet">tns1:RuleEngine/CellMotionDetector/Motion</wsnt:Topic>
+<wsnt:Message>
+<tt:Message PropertyOperation="Changed" UtcTime="1970-01-01T00:00:00Z">
+<tt:Source>
+<tt:SimpleItem Value="vsconf" Name="VideoSourceConfigurationToken"></tt:SimpleItem>
+<tt:SimpleItem Value="VideoAnalyticsToken" Name="VideoAnalyticsConfigurationToken"></tt:SimpleItem>
+<tt:SimpleItem Value="MyMotionDetectorRule" Name="Rule"></tt:SimpleItem>
+</tt:Source>
+<tt:Data>
+<tt:SimpleItem Value="%t" Name="IsMotion"></tt:SimpleItem>
+</tt:Data>
+</tt:Message>
+</wsnt:Message>
+</wsnt:NotificationMessage>`
+
+	for _, want := range []bool{true, false} {
+		motion, found := ParseMotionEvents([]byte(fmt.Sprintf(format, want)))
+		if !found {
+			t.Fatalf("expected found=true for motion=%t", want)
+		}
+		if motion != want {
+			t.Fatalf("unexpected motion: got %t want %t", motion, want)
+		}
 	}
 }

@@ -176,7 +176,9 @@ func ParseMotionEvents(b []byte) (motion bool, found bool) {
 
 	// Find notification messages containing motion-related topics.
 	reTopic := regexp.MustCompile(`(?s)<[^>]*Topic[^>]*>([^<]*)</`)
-	reValue := regexp.MustCompile(`SimpleItem[^>]+Name="(IsMotion|State)"[^>]+Value="(\w+)"`)
+	// XML attributes can be in any order (ex. Tapo C200 sends Value before Name).
+	reItem := regexp.MustCompile(`SimpleItem[^>]+Name="(IsMotion|State)"[^>]*>`)
+	reValue := regexp.MustCompile(`Value="(\w+)"`)
 
 	topics := reTopic.FindAllStringSubmatch(s, -1)
 	if len(topics) == 0 {
@@ -213,18 +215,23 @@ func ParseMotionEvents(b []byte) (motion bool, found bool) {
 		log.Trace().Str("topic", topic).Msg("[onvif] parse: motion topic found")
 
 		// Extract the motion value from this message.
-		valueMatch := reValue.FindStringSubmatch(msg)
-		if len(valueMatch) < 3 {
+		itemMatch := reItem.FindStringSubmatch(msg)
+		if len(itemMatch) < 2 {
+			log.Trace().Str("topic", topic).Msg("[onvif] parse: no IsMotion/State item in message")
+			continue
+		}
+		valueMatch := reValue.FindStringSubmatch(itemMatch[0])
+		if len(valueMatch) < 2 {
 			log.Trace().Str("topic", topic).Msg("[onvif] parse: no IsMotion/State value in message")
 			continue
 		}
 
-		val := strings.ToLower(valueMatch[2])
+		val := strings.ToLower(valueMatch[1])
 		motion = val == "true" || val == "1"
 		found = true
 
-		log.Trace().Str("topic", topic).Str("name", valueMatch[1]).
-			Str("value", valueMatch[2]).Bool("motion", motion).
+		log.Trace().Str("topic", topic).Str("name", itemMatch[1]).
+			Str("value", valueMatch[1]).Bool("motion", motion).
 			Msg("[onvif] parse: motion value extracted")
 		// Use the last motion event if multiple are present.
 	}
