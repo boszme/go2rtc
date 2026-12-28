@@ -42,6 +42,15 @@ type onvifMotionWatcher struct {
 	renewMargin         time.Duration
 	messageLimit        int
 
+	// reconnectDelay grows after each failed connection and resets after a successful one.
+	reconnectDelay time.Duration
+	// holdTimer clears the motion. It outlives the connection, so the motion
+	// will be cleared even if the camera disconnects.
+	holdTimer *time.Timer
+
+	subMu sync.Mutex
+	sub   onvifPullPoint // active subscription
+
 	done chan struct{}
 	once sync.Once
 }
@@ -58,6 +67,7 @@ func newOnvifMotionWatcher(srv *hksv.Server, onvifURL string, holdTime time.Dura
 		pullTimeout:         onvifPullTimeout,
 		renewMargin:         onvifRenewMargin,
 		messageLimit:        onvifMessageLimit,
+		reconnectDelay:      onvifMinReconnectDelay,
 		done:                make(chan struct{}),
 	}
 }
@@ -69,17 +79,42 @@ func startOnvifMotionWatcher(srv *hksv.Server, onvifURL string, holdTime time.Du
 	return w
 }
 
-// stop shuts down the watcher goroutine.
+// stop shuts down the watcher goroutine and removes the subscription from the camera.
+// It doesn't wait for the pending pull request, because it can take up to pullTimeout.
 func (w *onvifMotionWatcher) stop() {
 	w.once.Do(func() { close(w.done) })
+	w.unsubscribe()
+}
+
+func (w *onvifMotionWatcher) setSubscription(sub onvifPullPoint) {
+	w.subMu.Lock()
+	w.sub = sub
+	w.subMu.Unlock()
+}
+
+// unsubscribe removes the active subscription, it is safe to call it multiple times.
+func (w *onvifMotionWatcher) unsubscribe() {
+	w.subMu.Lock()
+	sub := w.sub
+	w.sub = nil
+	w.subMu.Unlock()
+
+	if sub == nil {
+		return
+	}
+
+	w.log.Trace().Msg("[homekit] onvif motion: unsubscribing")
+	if err := sub.Unsubscribe(); err != nil {
+		w.log.Debug().Err(err).Msg("[homekit] onvif motion: unsubscribe failed")
+		return
+	}
+	w.log.Trace().Msg("[homekit] onvif motion: unsubscribed")
 }
 
 // run is the main loop: create subscription, poll, handle events, reconnect on failure.
 func (w *onvifMotionWatcher) run() {
 	w.log.Debug().Str("url", w.onvifURL).Dur("hold_time", w.holdTime).
 		Msg("[homekit] onvif motion watcher starting")
-
-	delay := onvifMinReconnectDelay
 
 	for {
 		select {
@@ -94,8 +129,6 @@ func (w *onvifMotionWatcher) run() {
 		err := w.connectAndPoll()
 		if err != nil {
 			w.log.Warn().Err(err).Str("url", w.onvifURL).Msg("[homekit] onvif motion error")
-		} else {
-			delay = onvifMinReconnectDelay
 		}
 
 		select {
@@ -105,6 +138,9 @@ func (w *onvifMotionWatcher) run() {
 		default:
 		}
 
+		delay := w.reconnectDelay
+		w.reconnectDelay = min(delay*2, onvifMaxReconnectDelay)
+
 		w.log.Debug().Dur("delay", delay).Msg("[homekit] onvif motion reconnecting")
 
 		select {
@@ -112,11 +148,6 @@ func (w *onvifMotionWatcher) run() {
 		case <-w.done:
 			w.log.Debug().Msg("[homekit] onvif motion watcher stopped (during backoff)")
 			return
-		}
-
-		delay *= 2
-		if delay > onvifMaxReconnectDelay {
-			delay = onvifMaxReconnectDelay
 		}
 	}
 }
@@ -135,22 +166,10 @@ func (w *onvifMotionWatcher) connectAndPoll() error {
 
 	w.log.Info().Str("url", w.onvifURL).Msg("[homekit] onvif motion subscription created")
 
-	defer func() {
-		w.log.Trace().Msg("[homekit] onvif motion: unsubscribing")
-		_ = sub.Unsubscribe()
-	}()
+	w.reconnectDelay = onvifMinReconnectDelay
 
-	// motionActive tracks whether we've reported motion=true to the HKSV server.
-	// Hold timer ensures motion stays active for at least holdTime after last trigger,
-	// regardless of whether the camera sends explicit "motion=false".
-	// This matches the behavior of the built-in MotionDetector (30s hold time).
-	motionActive := false
-	var holdTimer *time.Timer
-	defer func() {
-		if holdTimer != nil {
-			holdTimer.Stop()
-		}
-	}()
+	w.setSubscription(sub)
+	defer w.unsubscribe()
 
 	renewInterval := w.subscriptionRenewInterval()
 	renewAt := w.now().Add(renewInterval)
@@ -202,7 +221,7 @@ func (w *onvifMotionWatcher) connectAndPoll() error {
 		motion, found := onvif.ParseMotionEvents(b)
 
 		w.log.Trace().Bool("found", found).Bool("motion", motion).
-			Bool("active", motionActive).Msg("[homekit] onvif motion: parse result")
+			Msg("[homekit] onvif motion: parse result")
 
 		if !found {
 			w.log.Trace().Msg("[homekit] onvif motion: no motion events in response")
@@ -210,34 +229,31 @@ func (w *onvifMotionWatcher) connectAndPoll() error {
 		}
 
 		if motion {
-			// Motion detected — activate and start/reset hold timer.
-			if !motionActive {
-				motionActive = true
-				w.srv.SetMotionDetected(true)
-				w.log.Debug().Msg("[homekit] onvif motion: detected")
-			} else {
-				w.log.Trace().Msg("[homekit] onvif motion: still active, resetting hold timer")
-			}
-
-			// Reset hold timer on every motion=true event.
-			if holdTimer != nil {
-				holdTimer.Stop()
-			}
-			holdTimer = time.AfterFunc(w.holdTime, func() {
-				motionActive = false
-				w.srv.SetMotionDetected(false)
-				w.log.Debug().Msg("[homekit] onvif motion: hold expired")
-			})
+			w.motionDetected()
 		} else {
 			// Camera sent explicit motion=false.
 			// Do NOT clear immediately — let the hold timer handle it.
 			// This ensures motion stays active for at least holdTime,
 			// giving the Home Hub enough time to open the DataStream.
-			w.log.Debug().Dur("remaining_hold", w.holdTime).
-				Bool("active", motionActive).
-				Msg("[homekit] onvif motion: camera reported clear, waiting for hold timer")
+			w.log.Debug().Msg("[homekit] onvif motion: camera reported clear, waiting for hold timer")
 		}
 	}
+}
+
+// motionDetected activates the motion and starts the hold timer, or restarts the timer
+// if the motion is already active. This matches the behavior of the built-in MotionDetector.
+func (w *onvifMotionWatcher) motionDetected() {
+	if w.holdTimer != nil && w.holdTimer.Stop() {
+		w.log.Trace().Msg("[homekit] onvif motion: still active, resetting hold timer")
+	} else {
+		w.srv.SetMotionDetected(true)
+		w.log.Debug().Msg("[homekit] onvif motion: detected")
+	}
+
+	w.holdTimer = time.AfterFunc(w.holdTime, func() {
+		w.srv.SetMotionDetected(false)
+		w.log.Debug().Msg("[homekit] onvif motion: hold expired")
+	})
 }
 
 func (w *onvifMotionWatcher) subscriptionRenewInterval() time.Duration {

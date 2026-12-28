@@ -2,8 +2,10 @@
 package hksv
 
 import (
+	"bytes"
 	"errors"
 	"io"
+	"slices"
 	"sync"
 	"time"
 
@@ -15,6 +17,20 @@ import (
 	"github.com/pion/rtp"
 	"github.com/rs/zerolog"
 )
+
+const (
+	// prebufferDuration should be equal to the PrebufferLength in the accessory (char 205)
+	prebufferDuration = 4 * time.Second
+	// prebufferLimit protects memory if the camera has very rare keyframes
+	prebufferLimit = 30 * time.Second
+)
+
+type prebufferPacket struct {
+	trackID  byte
+	packet   *rtp.Packet
+	keyframe bool
+	time     time.Time
+}
 
 // HKSVConsumer implements core.Consumer, generates fMP4 and sends over HDS.
 // It can be pre-started without an HDS session, buffering init data until activated.
@@ -31,6 +47,10 @@ type HKSVConsumer struct {
 	seqNum   int
 	active   bool
 	start    bool // waiting for first keyframe
+
+	// Packets from before the activation, always starts with a keyframe
+	prebuffer      bool
+	prebufferQueue []prebufferPacket
 
 	// GOP buffer - accumulate moof+mdat pairs, flush on next keyframe
 	fragBuf []byte
@@ -94,24 +114,7 @@ func (c *HKSVConsumer) AddTrack(media *core.Media, _ *core.Codec, track *core.Re
 	case core.CodecH264:
 		handler.Handler = func(packet *rtp.Packet) {
 			c.mu.Lock()
-			if !c.active {
-				c.mu.Unlock()
-				return
-			}
-			if !c.start {
-				if !h264.IsKeyframe(packet.Payload) {
-					c.mu.Unlock()
-					return
-				}
-				c.start = true
-				c.log.Debug().Int("payloadLen", len(packet.Payload)).Msg("[hksv] first keyframe")
-			} else if h264.IsKeyframe(packet.Payload) && len(c.fragBuf) > 0 {
-				// New keyframe = flush previous GOP as one mediaFragment
-				c.flushFragment()
-			}
-
-			b := c.muxer.GetPayload(trackID, packet)
-			c.fragBuf = append(c.fragBuf, b...)
+			c.handlePacket(trackID, packet, h264.IsKeyframe(packet.Payload))
 			c.mu.Unlock()
 		}
 
@@ -124,13 +127,7 @@ func (c *HKSVConsumer) AddTrack(media *core.Media, _ *core.Codec, track *core.Re
 	case core.CodecAAC:
 		handler.Handler = func(packet *rtp.Packet) {
 			c.mu.Lock()
-			if !c.active || !c.start {
-				c.mu.Unlock()
-				return
-			}
-
-			b := c.muxer.GetPayload(trackID, packet)
-			c.fragBuf = append(c.fragBuf, b...)
+			c.handlePacket(trackID, packet, false)
 			c.mu.Unlock()
 		}
 
@@ -157,6 +154,80 @@ func (c *HKSVConsumer) AddTrack(media *core.Media, _ *core.Codec, track *core.Re
 	}
 
 	return nil
+}
+
+// handlePacket adds a packet to the current fragment, or to the prebuffer if the consumer
+// is not active yet. Must be called while holding c.mu.
+func (c *HKSVConsumer) handlePacket(trackID byte, packet *rtp.Packet, keyframe bool) {
+	if !c.active {
+		if c.prebuffer {
+			c.prebufferPacket(trackID, packet, keyframe, time.Now())
+		}
+		return
+	}
+
+	if !c.start {
+		if !keyframe {
+			return
+		}
+		c.start = true
+		c.log.Debug().Int("payloadLen", len(packet.Payload)).Msg("[hksv] first keyframe")
+	} else if keyframe && len(c.fragBuf) > 0 {
+		// New keyframe = flush previous GOP as one mediaFragment
+		c.flushFragment()
+	}
+
+	b := c.muxer.GetPayload(trackID, packet)
+	c.fragBuf = append(c.fragBuf, b...)
+}
+
+// prebufferPacket stores a packet and removes old GOPs, so the queue has at least
+// prebufferDuration of media. Must be called while holding c.mu.
+func (c *HKSVConsumer) prebufferPacket(trackID byte, packet *rtp.Packet, keyframe bool, now time.Time) {
+	if !keyframe {
+		if len(c.prebufferQueue) == 0 {
+			return // wait for the first keyframe
+		}
+		if now.Sub(c.prebufferQueue[0].time) > prebufferLimit {
+			c.prebufferQueue = nil
+			return
+		}
+	}
+
+	// important to copy the payload, because the depacketizer reuses its buffer
+	clone := *packet
+	clone.Payload = bytes.Clone(packet.Payload)
+
+	c.prebufferQueue = append(c.prebufferQueue, prebufferPacket{trackID, &clone, keyframe, now})
+
+	if !keyframe {
+		return
+	}
+
+	// new queue starts from the last keyframe which is old enough
+	for i := len(c.prebufferQueue) - 1; i > 0; i-- {
+		if pkt := &c.prebufferQueue[i]; pkt.keyframe && now.Sub(pkt.time) >= prebufferDuration {
+			c.prebufferQueue = slices.Clone(c.prebufferQueue[i:])
+			break
+		}
+	}
+}
+
+// flushPrebuffer sends stored packets. Must be called while holding c.mu.
+func (c *HKSVConsumer) flushPrebuffer(now time.Time) {
+	queue := c.prebufferQueue
+	c.prebufferQueue = nil
+
+	// skip outdated packets, for example if the camera is offline
+	if len(queue) == 0 || now.Sub(queue[len(queue)-1].time) > prebufferDuration {
+		return
+	}
+
+	c.log.Debug().Int("packets", len(queue)).Dur("duration", now.Sub(queue[0].time)).Msg("[hksv] flush prebuffer")
+
+	for _, pkt := range queue {
+		c.handlePacket(pkt.trackID, pkt.packet, pkt.keyframe)
+	}
 }
 
 // buildInit creates the init segment from currently connected tracks.
@@ -211,6 +282,7 @@ func (c *HKSVConsumer) Activate(session *hds.Session, streamID int) error {
 	c.streamID = streamID
 	c.seqNum = 2
 	c.active = true
+	c.flushPrebuffer(time.Now())
 	c.mu.Unlock()
 
 	return nil
@@ -243,6 +315,8 @@ func (c *HKSVConsumer) Stop() error {
 	}
 	c.mu.Lock()
 	c.active = false
+	c.prebuffer = false
+	c.prebufferQueue = nil
 	c.mu.Unlock()
 	return c.Connection.Stop()
 }

@@ -2,6 +2,7 @@ package homekit
 
 import (
 	"errors"
+	"io"
 	"testing"
 	"time"
 
@@ -56,6 +57,61 @@ func TestOnvifMotionWatcherConnectAndPollRenewsBeforeLeaseExpires(t *testing.T) 
 	}
 }
 
+func TestOnvifMotionWatcherClearsMotionAfterDisconnect(t *testing.T) {
+	srv, err := hksv.NewServer(hksv.Config{StreamName: "camera", HKSV: true, MotionMode: "api"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Unix(0, 0)
+	sub := &fakeOnvifPullPoint{
+		t:         t,
+		now:       &now,
+		response:  onvifMotionResponse,
+		pullErrAt: 2,
+		pullErr:   io.EOF,
+	}
+
+	w := newOnvifMotionWatcher(srv, "onvif://camera", 50*time.Millisecond, zerolog.Nop())
+	w.now = func() time.Time { return now }
+	w.newPullPoint = func(string, time.Duration) (onvifPullPoint, error) { return sub, nil }
+
+	if err = w.connectAndPoll(); !errors.Is(err, io.EOF) {
+		t.Fatalf("expected %v, got %v", io.EOF, err)
+	}
+	if !srv.MotionDetected() {
+		t.Fatal("expected active motion right after disconnect")
+	}
+
+	time.Sleep(200 * time.Millisecond)
+
+	if srv.MotionDetected() {
+		t.Fatal("expected motion to be cleared after hold time")
+	}
+}
+
+func TestOnvifMotionWatcherResetsReconnectDelay(t *testing.T) {
+	now := time.Unix(0, 0)
+	sub := &fakeOnvifPullPoint{t: t, now: &now, pullErrAt: 1, pullErr: io.EOF}
+
+	w := newOnvifMotionWatcher(&hksv.Server{}, "onvif://camera", time.Second, zerolog.Nop())
+	w.newPullPoint = func(string, time.Duration) (onvifPullPoint, error) { return sub, nil }
+	w.reconnectDelay = onvifMaxReconnectDelay
+
+	_ = w.connectAndPoll()
+
+	if w.reconnectDelay != onvifMinReconnectDelay {
+		t.Fatalf("unexpected reconnect delay: got %v want %v", w.reconnectDelay, onvifMinReconnectDelay)
+	}
+}
+
+const onvifMotionResponse = `<tev:PullMessagesResponse>
+<wsnt:NotificationMessage>
+<wsnt:Topic>tns1:RuleEngine/CellMotionDetector/Motion</wsnt:Topic>
+<wsnt:Message><tt:Message><tt:Data><tt:SimpleItem Name="IsMotion" Value="true"/></tt:Data></tt:Message></wsnt:Message>
+</wsnt:NotificationMessage>
+</tev:PullMessagesResponse>`
+
 type fakeOnvifPullPoint struct {
 	t *testing.T
 
@@ -65,6 +121,7 @@ type fakeOnvifPullPoint struct {
 	renewCalls   int
 	unsubscribed bool
 
+	response  string
 	pullErrAt int
 	pullErr   error
 }
@@ -81,6 +138,10 @@ func (f *fakeOnvifPullPoint) PullMessages(timeout time.Duration, limit int) ([]b
 		return nil, f.pullErr
 	}
 
+	if f.response != "" {
+		return []byte(f.response), nil
+	}
+
 	return []byte(`<tev:PullMessagesResponse xmlns:tev="http://www.onvif.org/ver10/events/wsdl"/>`), nil
 }
 
@@ -95,5 +156,53 @@ func (f *fakeOnvifPullPoint) Renew(timeout time.Duration) error {
 
 func (f *fakeOnvifPullPoint) Unsubscribe() error {
 	f.unsubscribed = true
+	return nil
+}
+
+func TestOnvifMotionWatcherStopUnsubscribesDuringPull(t *testing.T) {
+	sub := &blockingOnvifPullPoint{
+		pulling:      make(chan struct{}),
+		release:      make(chan struct{}),
+		unsubscribed: make(chan struct{}, 10),
+	}
+
+	w := newOnvifMotionWatcher(&hksv.Server{}, "onvif://camera", 30*time.Second, zerolog.Nop())
+	w.newPullPoint = func(string, time.Duration) (onvifPullPoint, error) { return sub, nil }
+
+	exited := make(chan struct{})
+	go func() {
+		w.run()
+		close(exited)
+	}()
+
+	<-sub.pulling
+	w.stop() // must not wait for the pending pull
+
+	if n := len(sub.unsubscribed); n != 1 {
+		t.Fatalf("expected 1 unsubscribe during the pull, got %d", n)
+	}
+
+	close(sub.release)
+	<-exited
+
+	if n := len(sub.unsubscribed); n != 1 {
+		t.Fatalf("expected no second unsubscribe, got %d", n)
+	}
+}
+
+type blockingOnvifPullPoint struct {
+	pulling, release, unsubscribed chan struct{}
+}
+
+func (b *blockingOnvifPullPoint) PullMessages(time.Duration, int) ([]byte, error) {
+	close(b.pulling)
+	<-b.release
+	return nil, io.EOF
+}
+
+func (b *blockingOnvifPullPoint) Renew(time.Duration) error { return nil }
+
+func (b *blockingOnvifPullPoint) Unsubscribe() error {
+	b.unsubscribed <- struct{}{}
 	return nil
 }
