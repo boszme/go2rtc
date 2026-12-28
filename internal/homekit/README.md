@@ -75,7 +75,7 @@ streams:
 
 homekit:
   dahua1:                   # same stream ID from streams list
-    pin: 12345678           # custom PIN, default: 19550224
+    pin: 48302715           # custom PIN, default: 19550224 (simple PINs like 12345678 are not allowed)
     name: Dahua camera      # custom camera name, default: generated from stream ID
     device_id: dahua1       # custom ID, default: generated from stream ID
     device_private: dahua1  # custom key, default: generated from stream ID
@@ -111,14 +111,17 @@ streams:
     - rtsp://admin:password@192.168.1.123/stream1
     - ffmpeg:outdoor#video=h264#hardware  # transcode to H264 if needed
     - ffmpeg:outdoor#audio=aac            # AAC-LC audio for HKSV recording
+    - ffmpeg:outdoor#audio=opus           # OPUS audio for live view
 
 homekit:
   outdoor:
-    pin: 12345678
+    pin: 48302715
     name: Outdoor Camera
     hksv: true
     motion: api          # motion triggered via API
 ```
+
+Use separate `ffmpeg` sources for AAC and OPUS. With a single source (`#audio=aac#audio=opus`) FFmpeg can insert short silences into the AAC track if the camera audio has gaps.
 
 **HKSV Doorbell config**
 
@@ -134,7 +137,8 @@ homekit:
 
 - `continuous` — MotionDetected is always true; Home Hub continuously receives video and decides what to save. Simplest setup, recommended for most cameras.
 - `detect` — automatic motion detection by analyzing H264 P-frame sizes. No external dependencies or CPU-heavy decoding. Works with any H264 source and resolution. Compares each P-frame size against an adaptive baseline using EMA (exponential moving average). When a P-frame exceeds the threshold ratio, motion is triggered with a 30s hold time and 5s cooldown.
-- `api` — motion is triggered externally via HTTP API. Use this with Frigate, ONVIF events, or any other motion detection system.
+- `api` — motion is triggered externally via HTTP API. Use this with Frigate or any other motion detection system.
+- `onvif` — motion events from the camera via ONVIF subscription. Motion detection should be enabled in the camera settings.
 
 **Motion detect config:**
 
@@ -166,6 +170,17 @@ motion: status baseline=5000 ratio=1.40  ← shadow/wind
 ```
 
 Set threshold between "noise" and "real motion". In this example, 2.0 is a good choice (ignores 1.4, catches 3.2).
+
+**Motion ONVIF config:**
+
+```yaml
+homekit:
+  outdoor:
+    hksv: true
+    motion: onvif
+    onvif_url: onvif://admin:password@192.168.1.123:2020  # optional, if stream has onvif source
+    motion_hold_time: 30  # seconds to keep motion active after the last event (default: 30)
+```
 
 **Motion API:**
 
