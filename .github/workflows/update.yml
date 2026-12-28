@@ -1,0 +1,138 @@
+name: Update and release
+
+on:
+  schedule:
+    - cron: '23 5 * * *'
+  push:
+    branches:
+      - tapo-hksv
+    paths:
+      - '.github/workflows/update.yml'
+      - 'scripts/**'
+      - '.release'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update
+
+env:
+  SOURCE_BRANCH: tapo-hksv-1.11
+
+jobs:
+  build:
+    name: Merge, test and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.info.outputs.version }}
+      upstream: ${{ steps.info.outputs.upstream }}
+      hash: ${{ steps.info.outputs.hash }}
+      ours: ${{ steps.merge.outputs.ours }}
+      theirs: ${{ steps.merge.outputs.theirs }}
+    steps:
+      - name: Check out app
+        uses: actions/checkout@v7
+        with:
+          path: app
+          persist-credentials: false
+
+      - name: Check out source code
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SOURCE_BRANCH }}
+          path: src
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Merge the latest go2rtc
+        id: merge
+        working-directory: src
+        run: ../app/scripts/merge.sh >> "$GITHUB_OUTPUT"
+
+      - name: Get version
+        id: info
+        run: |
+          app/scripts/release_info.sh src app/go2rtc_hksv | tee -a "$GITHUB_OUTPUT"
+
+      - name: Set up Go
+        if: steps.info.outputs.version
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: src/go.mod
+          cache-dependency-path: src/go.sum
+
+      - name: Run tests
+        if: steps.info.outputs.version
+        working-directory: src
+        run: go test ./... -timeout 15s
+
+      - name: Build
+        if: steps.info.outputs.version
+        working-directory: src
+        env:
+          CGO_ENABLED: 0
+          OURS: ${{ steps.merge.outputs.ours }}
+          THEIRS: ${{ steps.merge.outputs.theirs }}
+        run: |
+          mkdir ../dist
+          GOARCH=amd64 go build -ldflags="-s -w" -trimpath -o ../dist/go2rtc_linux_amd64
+          GOARCH=arm64 go build -ldflags="-s -w" -trimpath -o ../dist/go2rtc_linux_arm64
+          git archive --format=tar.gz --prefix=go2rtc/ -o ../dist/source.tar.gz HEAD
+          ../dist/go2rtc_linux_amd64 -version
+          ../app/scripts/notes.sh "$OURS" "$THEIRS" ../app/go2rtc_hksv/.source > ../dist/notes.md
+          cat ../dist/notes.md
+
+      - name: Upload files
+        if: steps.info.outputs.version
+        uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist
+          retention-days: 7
+
+  release:
+    name: Publish
+    needs: build
+    if: needs.build.outputs.version
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+      UPSTREAM: ${{ needs.build.outputs.upstream }}
+      HASH: ${{ needs.build.outputs.hash }}
+      OURS: ${{ needs.build.outputs.ours }}
+      THEIRS: ${{ needs.build.outputs.theirs }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out app
+        uses: actions/checkout@v7
+        with:
+          ref: tapo-hksv
+
+      - name: Download files
+        uses: actions/download-artifact@v7
+        with:
+          name: dist
+          path: ${{ runner.temp }}/dist
+
+      - name: Create release
+        working-directory: ${{ runner.temp }}/dist
+        run: |
+          gh release create "$VERSION" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "$VERSION" --notes-file notes.md \
+            go2rtc_linux_amd64 go2rtc_linux_arm64 source.tar.gz
+
+      # The app is updated last, so Home Assistant never sees a version without files
+      - name: Update app
+        run: |
+          scripts/publish.sh "$VERSION" "$UPSTREAM" "$HASH" "$OURS" "$THEIRS" "$RUNNER_TEMP/dist/notes.md"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add go2rtc_hksv
+          git commit -m "go2rtc $VERSION"
+          git push
