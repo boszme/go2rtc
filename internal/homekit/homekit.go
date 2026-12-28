@@ -22,6 +22,7 @@ import (
 	"github.com/AlexxIT/go2rtc/pkg/homekit"
 	"github.com/AlexxIT/go2rtc/pkg/magic"
 	"github.com/AlexxIT/go2rtc/pkg/mdns"
+	"github.com/AlexxIT/go2rtc/pkg/shell"
 	"github.com/rs/zerolog"
 )
 
@@ -129,7 +130,7 @@ func Init() {
 				}
 				log.Info().Str("stream", id).Str("onvif_url", onvifURL).
 					Dur("hold_time", holdTime).Msg("[homekit] starting ONVIF motion watcher")
-				startOnvifMotionWatcher(srv, onvifURL, holdTime, log)
+				shell.OnExit(startOnvifMotionWatcher(srv, onvifURL, holdTime, log).stop)
 			}
 		}
 
