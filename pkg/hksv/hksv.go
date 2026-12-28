@@ -26,6 +26,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -88,6 +89,8 @@ type ConnTracker interface {
 	DelConn(v any)
 }
 
+const prebufferRetryDelay = 10 * time.Second
+
 // Config for creating an HKSV server.
 type Config struct {
 	StreamName      string
@@ -101,6 +104,7 @@ type Config struct {
 	HKSV            bool
 	MotionMode      string  // "api", "continuous", "detect"
 	MotionThreshold float64 // ratio threshold for "detect" mode (default 2.0)
+	Prebuffer       bool    // keep the last seconds before the motion, needs a permanent connection to the stream
 	Speaker         *bool   // include Speaker service for 2-way audio (default false)
 	UserAgent       string  // for mDNS TXTModel field
 	Version         string  // for accessory firmware version
@@ -145,6 +149,10 @@ type Server struct {
 	hksvSession      *hksvSession
 	continuousMotion bool
 	preparedConsumer *HKSVConsumer
+
+	prebuffer         bool // enabled in the config
+	prebufferActive   bool // recording is enabled in the Home app
+	prebufferStarting bool
 }
 
 // NewServer creates a new HKSV server with the given configuration.
@@ -173,6 +181,7 @@ func NewServer(cfg Config) (*Server, error) {
 		liveStream:      cfg.LiveStream,
 		motionMode:      cfg.MotionMode,
 		motionThreshold: cfg.MotionThreshold,
+		prebuffer:       cfg.Prebuffer,
 	}
 
 	srv.hap = &hap.Server{
@@ -389,11 +398,14 @@ func connLabel(v any) string {
 }
 
 func (s *Server) UpdateStatus() {
+	// use a new map, because the mDNS server can read the old one at the same time
+	info := maps.Clone(s.mdns.Info)
 	if len(s.pairings) == 0 {
-		s.mdns.Info[hap.TXTStatusFlags] = hap.StatusNotPaired
+		info[hap.TXTStatusFlags] = hap.StatusNotPaired
 	} else {
-		s.mdns.Info[hap.TXTStatusFlags] = hap.StatusPaired
+		info[hap.TXTStatusFlags] = hap.StatusPaired
 	}
+	s.mdns.Info = info
 }
 
 func (s *Server) pairIndex(id string) int {
@@ -441,7 +453,12 @@ func (s *Server) DelPair(id string) {
 		s.UpdateStatus()
 		s.savePairings()
 	}
+	paired := len(s.pairings) > 0
 	s.mu.Unlock()
+
+	if !paired {
+		s.setPrebufferActive(false)
+	}
 }
 
 func (s *Server) savePairings() {
@@ -585,6 +602,10 @@ func (s *Server) SetCharacteristic(conn net.Conn, aid uint8, iid uint64, value a
 
 	default:
 		char.Value = value
+
+		if s.prebuffer && s.isRecordingActive(char) {
+			s.setPrebufferActive(isActive(value))
+		}
 	}
 }
 
@@ -694,8 +715,99 @@ func (s *Server) acceptHDS(hapConn *hap.Conn, ln net.Listener, salt string) {
 	}
 }
 
+// isRecordingActive checks if this is the Active characteristic of the recording service.
+// The Home Hub changes it according to the "Stream & Allow Recording" setting.
+func (s *Server) isRecordingActive(char *hap.Character) bool {
+	service := s.accessory.GetService("204") // CameraEventRecordingManagement
+	return service != nil && service.GetCharacter("B0") == char
+}
+
+func isActive(value any) bool {
+	switch v := value.(type) {
+	case bool:
+		return v
+	case float64:
+		return v != 0
+	case int:
+		return v != 0
+	}
+	return false
+}
+
+func (s *Server) setPrebufferActive(active bool) {
+	s.mu.Lock()
+	changed := s.prebufferActive != active
+	s.prebufferActive = active
+	var consumer *HKSVConsumer
+	if !active {
+		consumer = s.preparedConsumer
+		s.preparedConsumer = nil
+	}
+	s.mu.Unlock()
+
+	if changed {
+		s.log.Debug().Str("stream", s.stream).Bool("active", active).Msg("[hksv] prebuffer")
+	}
+
+	if active {
+		go s.startPrebuffer()
+	} else if consumer != nil {
+		s.streams.RemoveConsumer(s.stream, consumer)
+		_ = consumer.Stop()
+	}
+}
+
+// startPrebuffer adds a consumer with prebuffer to the stream. It stays there until
+// the recording takes it. Tries again if the stream is not available.
+func (s *Server) startPrebuffer() {
+	s.mu.Lock()
+	if !s.prebufferActive || s.prebufferStarting || s.preparedConsumer != nil {
+		s.mu.Unlock()
+		return
+	}
+	s.prebufferStarting = true
+	s.mu.Unlock()
+
+	for {
+		consumer := NewHKSVConsumer(s.log)
+		consumer.prebuffer = true
+
+		err := s.streams.AddConsumer(s.stream, consumer)
+
+		s.mu.Lock()
+		active := s.prebufferActive
+		if active && err == nil {
+			s.preparedConsumer = consumer
+		}
+		if !active || err == nil {
+			s.prebufferStarting = false
+		}
+		s.mu.Unlock()
+
+		if err == nil {
+			if !active {
+				s.streams.RemoveConsumer(s.stream, consumer)
+				_ = consumer.Stop()
+			}
+			return
+		}
+
+		if !active {
+			return
+		}
+
+		s.log.Debug().Err(err).Str("stream", s.stream).Msg("[hksv] prebuffer start failed")
+
+		time.Sleep(prebufferRetryDelay)
+	}
+}
+
 // prepareHKSVConsumer pre-starts a consumer and adds it to the stream.
 func (s *Server) prepareHKSVConsumer() {
+	if s.prebuffer {
+		return // startPrebuffer will prepare a consumer
+	}
+
 	consumer := NewHKSVConsumer(s.log)
 
 	if err := s.streams.AddConsumer(s.stream, consumer); err != nil {
@@ -740,6 +852,9 @@ func (s *Server) takePreparedConsumer() *HKSVConsumer {
 	defer s.mu.Unlock()
 	consumer := s.preparedConsumer
 	s.preparedConsumer = nil
+	if s.prebufferActive {
+		go s.startPrebuffer() // prepare a consumer for the next recording
+	}
 	return consumer
 }
 

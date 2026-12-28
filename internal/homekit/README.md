@@ -182,6 +182,28 @@ homekit:
     motion_hold_time: 30  # seconds to keep motion active after the last event (default: 30)
 ```
 
+**Prebuffer config:**
+
+By default, go2rtc connects to the camera only when something uses the stream. So recordings start 1-2 seconds after the motion event, or later if the source is slow to start.
+
+With `prebuffer` go2rtc keeps at least the last 4 seconds in memory, so recordings include the moments before the motion.
+
+```yaml
+homekit:
+  outdoor:
+    hksv: true
+    motion: onvif
+    prebuffer: true  # keep the last seconds before the motion (default: false)
+```
+
+Before you enable it:
+
+- go2rtc will be connected to the camera all the time while recording is enabled in the Home app. This means constant network traffic and one permanent viewer for the camera.
+- `ffmpeg` sources used for HKSV (ex. AAC audio or H264 transcoding) will also run all the time.
+- It needs some memory for each camera, about 1-2 MB for a 2 Mbps stream.
+
+The saved part always starts from a keyframe. So it can be longer than 4 seconds, depending on the keyframe interval of the camera.
+
 **Motion API:**
 
 ```bash
