@@ -288,6 +288,12 @@ func (s *Server) Handle(w http.ResponseWriter, r *http.Request) {
 
 	switch r.RequestURI {
 	case hap.PathPairSetup:
+		remote := conn.RemoteAddr().String()
+		s.hap.Debug = func(msg string) {
+			s.log.Debug().Str("stream", s.stream).Str("remote", remote).Msg("[hksv] pair-setup: " + msg)
+		}
+		s.log.Debug().Str("stream", s.stream).Str("remote", remote).Msg("[hksv] pair-setup: new connection")
+
 		id, key, err := s.hap.PairSetup(r, rw)
 		if err != nil {
 			s.log.Error().Err(err).Caller().Send()

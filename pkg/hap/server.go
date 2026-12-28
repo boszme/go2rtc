@@ -22,6 +22,15 @@ type Server struct {
 
 	// GetClientPublic may be nil, so client validation will be disabled
 	GetClientPublic func(id string) []byte
+
+	// Debug may be nil, used for pairing steps
+	Debug func(msg string)
+}
+
+func (s *Server) debug(format string, args ...any) {
+	if s.Debug != nil {
+		s.Debug(fmt.Sprintf(format, args...))
+	}
 }
 
 func (s *Server) ServerPublic() []byte {
@@ -44,10 +53,15 @@ func (s *Server) PairSetup(req *http.Request, rw *bufio.ReadWriter) (id string, 
 			return
 		}
 
+		s.debug("wrong PIN, error sent, waiting for the next request")
+
 		// important to keep the connection, so iPhone can show an error and try again
 		if req, err = http.ReadRequest(rw.Reader); err != nil {
+			s.debug("client closed the connection after wrong PIN: %v", err)
 			return "", nil, errWrongPin
 		}
+
+		s.debug("next request after wrong PIN: %s %s len=%d", req.Method, req.RequestURI, req.ContentLength)
 	}
 }
 
@@ -61,6 +75,7 @@ func (s *Server) pairSetup(req *http.Request, rw *bufio.ReadWriter) (id string, 
 	if err = tlv8.UnmarshalReader(req.Body, req.ContentLength, &plainM1); err != nil {
 		return
 	}
+	s.debug("M1 received state=%d method=%d flags=%#x", plainM1.State, plainM1.Method, plainM1.Flags)
 	if plainM1.State != StateM1 {
 		err = newRequestError(plainM1)
 		return
@@ -101,8 +116,11 @@ func (s *Server) pairSetup(req *http.Request, rw *bufio.ReadWriter) (id string, 
 		return
 	}
 
+	s.debug("M2 sent, waiting for M3 (PIN)")
+
 	// STEP 3. Request from iPhone
 	if req, err = http.ReadRequest(rw.Reader); err != nil {
+		s.debug("connection closed while waiting for M3: %v", err)
 		return
 	}
 
@@ -114,6 +132,7 @@ func (s *Server) pairSetup(req *http.Request, rw *bufio.ReadWriter) (id string, 
 	if err = tlv8.UnmarshalReader(req.Body, req.ContentLength, &plainM3); err != nil {
 		return
 	}
+	s.debug("M3 received state=%d", plainM3.State)
 	if plainM3.State != StateM3 {
 		err = newRequestError(plainM3)
 		return
@@ -161,6 +180,8 @@ func (s *Server) pairSetup(req *http.Request, rw *bufio.ReadWriter) (id string, 
 	if err = WriteResponse(rw.Writer, http.StatusOK, MimeTLV8, body); err != nil {
 		return
 	}
+
+	s.debug("PIN is correct, M4 sent, waiting for M5")
 
 	// STEP 5. Request from iPhone
 	if req, err = http.ReadRequest(rw.Reader); err != nil {
