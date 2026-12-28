@@ -19,6 +19,26 @@ func Serve(service string, entries []*ServiceEntry) error {
 	return b.Serve(entries)
 }
 
+// Announce sends an unsolicited response with the entry. Useful if the entry was changed,
+// because other devices can keep the old one in the cache for a long time.
+// https://datatracker.ietf.org/doc/html/rfc6762#section-8.3
+func (b *Browser) Announce(entry *ServiceEntry) {
+	for i, send := range b.Sends {
+		var msg dns.Msg
+		msg.MsgHdr.Response = true
+		msg.MsgHdr.Authoritative = true
+
+		AppendEntry(&msg, entry, b.Service, b.Nets[i].IP)
+
+		data, err := msg.Pack()
+		if err != nil {
+			return
+		}
+
+		_, _ = send.WriteTo(data, MulticastAddr)
+	}
+}
+
 func (b *Browser) Serve(entries []*ServiceEntry) error {
 	names := make(map[string]*ServiceEntry, len(entries))
 	for _, entry := range entries {

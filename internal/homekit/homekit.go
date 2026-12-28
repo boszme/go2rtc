@@ -40,6 +40,7 @@ func Init() {
 			MotionThreshold float64  `yaml:"motion_threshold"`
 			MotionHoldTime  float64  `yaml:"motion_hold_time"`
 			OnvifURL        string   `yaml:"onvif_url"`
+			Prebuffer       bool     `yaml:"prebuffer"`
 			Speaker         *bool    `yaml:"speaker"`
 		} `yaml:"homekit"`
 	}
@@ -97,6 +98,7 @@ func Init() {
 			HKSV:            conf.HKSV,
 			MotionMode:      motionMode,
 			MotionThreshold: conf.MotionThreshold,
+			Prebuffer:       conf.Prebuffer,
 			Speaker:         conf.Speaker,
 			UserAgent:       app.UserAgent,
 			Version:         app.Version,
@@ -147,14 +149,32 @@ func Init() {
 	api.HandleFunc(hap.PathPairSetup, hapHandler)
 	api.HandleFunc(hap.PathPairVerify, hapHandler)
 
+	browser := &mdns.Browser{Service: mdns.ServiceHAP}
+	if err := browser.ListenMulticastUDP(); err != nil {
+		log.Error().Err(err).Caller().Send()
+		return
+	}
+
+	announce = func(entry *mdns.ServiceEntry) {
+		// should be sent at least twice, because UDP packets can be lost
+		browser.Announce(entry)
+		time.Sleep(time.Second)
+		browser.Announce(entry)
+	}
+
+	for _, entry := range entries {
+		go announce(entry)
+	}
+
 	go func() {
-		if err := mdns.Serve(mdns.ServiceHAP, entries); err != nil {
+		if err := browser.Serve(entries); err != nil {
 			log.Error().Err(err).Caller().Send()
 		}
 	}()
 }
 
 var log zerolog.Logger
+var announce func(entry *mdns.ServiceEntry)
 var hosts map[string]*hksv.Server
 var servers map[string]*hksv.Server
 
@@ -179,6 +199,10 @@ func (p *go2rtcStreamProvider) RemoveConsumer(name string, cons core.Consumer) {
 type go2rtcPairingStore struct{}
 
 func (s *go2rtcPairingStore) SavePairings(name string, pairings []string) error {
+	// tell other devices that the pairing status was changed
+	if srv := servers[name]; srv != nil && announce != nil {
+		go announce(srv.MDNSEntry())
+	}
 	return app.PatchConfig([]string{"homekit", name, "pairings"}, pairings)
 }
 
