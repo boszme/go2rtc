@@ -1,0 +1,14 @@
+name: go2rtc (Tapo and HomeKit test)
+description: go2rtc dev with fixes for Tapo ONVIF motion and HomeKit Secure Video. Runs beside the normal go2rtc.
+url: https://github.com/boszme/go2rtc/tree/tapo-hksv-fixes
+arch: [ aarch64 ]
+version: "0.0.7"
+slug: go2rtc_tapo
+init: false
+startup: system
+boot: auto
+host_network: true
+ingress: true
+ingress_port: 1994
+panel_icon: mdi:camera-wireless
+map: [ "config:rw" ]
