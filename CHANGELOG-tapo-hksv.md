@@ -27,7 +27,8 @@ Based on `dev` (4ab699f7). Tested with a Tapo C200 (firmware 1.3.17), Home Assis
 ## Open questions
 
 - [ ] About 25% of the camera audio is missing in recordings, so audio runs ahead of video. Not reproduced with a simulated camera.
-- [ ] Does recording work after a go2rtc restart? The selected configuration (8) is not saved.
+- [x] Does recording work after a go2rtc restart? Yes, a new clip was recorded about 2 minutes after a restart without changing anything in Apple Home. Motion in the first 2 minutes did not show up as a separate clip, reason unknown, needs a log.
+- [ ] Recordings miss the seconds before the motion. go2rtc tells Apple Home that it keeps 4 seconds (`PrebufferLength: 4000`), but it drops everything until the recording is opened. In two clips the picture was 5-6 seconds later than the clip time.
 - [ ] Which part of 7 and 8 is really needed?
 - [ ] Get a log with `selected recording config` and `DataStream setup`.
 - [x] Why does the iPhone stay on "Connecting…" after a wrong PIN (5)? Same on the same iPhone (iOS 27.3.1) with an unpaired Homebridge child bridge, so it is not specific to go2rtc. The error reply is also identical to Home Assistant HomeKit Bridge (HAP-python 6.0.1) and has the same body as Homebridge 2.6.0 (HAP-NodeJS 2.4.0). Most likely iOS behaviour.
