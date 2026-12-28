@@ -12,10 +12,11 @@ Based on `dev` (4ab699f7). Tested with a Tapo C200 (firmware 1.3.17), Home Assis
 | 2 | **ONVIF subscription lost every minute.** `Renew` was sent to the main port, but the camera only accepts it on the subscription port. Renew failed 63 of 63 times before, worked 7 of 7 after. | Yes | 1, `dev` |
 | 3 | **Motion stuck on after a disconnect.** The hold timer was stopped together with the connection. | Yes | 2, `dev` |
 | 4 | **Reconnect delay never reset.** It grew up to 60 seconds and stayed there. | Yes, including a camera reboot | 2, `dev` |
-| 5 | **HomeKit pairing hangs on wrong PIN.** The server closed the connection without an error response. Sending the error is not enough for an iPhone (tested), the connection must also stay open for the next attempt. | Yes: after the error the iPhone starts the next attempt on the same connection | 3, `master` |
+| 5 | **HomeKit pairing hangs on wrong PIN.** The server closed the connection without an error response. Sending the error is not enough for an iPhone (tested), the connection must also stay open for the next attempt. | Partly: the iPhone accepts the error and starts the next attempt on the same connection, but its screen stays on "Connecting…" | 3, `master` |
 | 6 | **Default PIN changed by accident.** Docs and `master` use `19550224`, `dev` used `27041991`. | No | 4, `dev` |
 | 7 | **HKSV never recorded.** Motion sensor linked to the recording service, AAC codec IDs fixed. Reapplies 9f7660b3 by Sergey Krashevich, which was reverted in 602ac9b0 without a reason. | Yes, clips are recorded | 4, `dev` |
 | 8 | **Selected recording configuration** is empty until Home Hub sets it, instead of a predefined value. | Yes, together with 7 | 4, `dev` |
+| 9 | **ONVIF subscription left on the camera** when go2rtc stops. Now it unsubscribes first (waits 3 seconds at most). Not covered: restart from the web page. | No, only with a simulated camera | 2, `dev` |
 
 ## Docs
 
@@ -29,6 +30,6 @@ Based on `dev` (4ab699f7). Tested with a Tapo C200 (firmware 1.3.17), Home Assis
 - [ ] Does recording work after a go2rtc restart? The selected configuration (8) is not saved.
 - [ ] Which part of 7 and 8 is really needed?
 - [ ] Get a log with `selected recording config` and `DataStream setup`.
-- [ ] What does the iPhone show after a wrong PIN (5)? The protocol part works.
+- [ ] Why does the iPhone stay on "Connecting…" after a wrong PIN (5)? The error body is identical to HAP-NodeJS (used by Scrypted and Homebridge). The remaining differences are the field order in M2 (salt before public key there) and the HTTP headers. The order is being tested in the debug build. Also to compare: Home Assistant HomeKit Bridge (HAP-python) with a wrong PIN on the same iPhone.
 - [ ] Apple Home needs a long time to discover the camera again after it was removed. Likely cause: go2rtc only answers mDNS queries and does not announce that the pairing status changed, so Apple Home can keep the old "paired" status in its cache.
-- [ ] Why does the camera drop ONVIF connections? Two drops happened 1-2 seconds after an abandoned subscription expired (go2rtc restart, test script). go2rtc does not unsubscribe when it stops. Not certain: with an older build many subscriptions expired without a drop.
+- [ ] Why does the camera drop ONVIF connections? Two drops happened 1-2 seconds after an abandoned subscription expired (go2rtc restart, test script). Item 9 should prevent the first case. Not certain: with an older build many subscriptions expired without a drop.
