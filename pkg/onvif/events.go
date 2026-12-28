@@ -146,16 +146,20 @@ func (c *Client) EventRequest(reqURL, body string) ([]byte, error) {
 }
 
 // resolveEventAddress fixes subscription addresses returned by the camera.
-// The camera may return its internal IP, localhost, or a relative path.
-// We always use the host from the original client URL since we know it's reachable.
+// The camera may return its internal IP, localhost, or a relative path. In these cases
+// we use the host from the original client URL since we know it's reachable.
+// If the camera returns the same host, its port is kept, because some cameras serve
+// each subscription on a separate port (ex. Tapo C200 rejects Renew on the main port).
 func (c *Client) resolveEventAddress(addr string) string {
 	u, err := url.Parse(addr)
 	if err != nil {
 		return addr
 	}
 
-	// Always use the host we connected to (handles Docker, NAT, port mapping, etc.).
-	u.Host = c.url.Host
+	// Use the host we connected to (handles Docker, NAT, port mapping, etc.).
+	if u.Hostname() != c.url.Hostname() {
+		u.Host = c.url.Host
+	}
 
 	if u.Scheme == "" {
 		u.Scheme = "http"
