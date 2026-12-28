@@ -17,6 +17,7 @@ Based on `dev` (4ab699f7). Tested with a Tapo C200 (firmware 1.3.17), Home Assis
 | 7 | **HKSV never recorded.** Motion sensor linked to the recording service, AAC codec IDs fixed. Reapplies 9f7660b3 by Sergey Krashevich, which was reverted in 602ac9b0 without a reason. | Yes, clips are recorded | 4, `dev` |
 | 8 | **Selected recording configuration** is empty until Home Hub sets it, instead of a predefined value. | Yes, together with 7 | 4, `dev` |
 | 9 | **ONVIF subscription left on the camera** when go2rtc stops. Now it unsubscribes first (waits 3 seconds at most). Not covered: restart from the web page. | No, only with a simulated camera | 2, `dev` |
+| 10 | **Log spam from ONVIF events.** They were written with a separate logger, so go2rtc printed them for everyone with any `log` setting. During motion this was more than half of the log (575 of 1000 lines). Useful messages are still in the `homekit` log. | No | 2, `dev` |
 
 ## Docs
 
@@ -27,9 +28,12 @@ Based on `dev` (4ab699f7). Tested with a Tapo C200 (firmware 1.3.17), Home Assis
 ## Open questions
 
 - [ ] About 25% of the camera audio is missing in recordings, so audio runs ahead of video. Not reproduced with a simulated camera.
-- [ ] Does recording work after a go2rtc restart? The selected configuration (8) is not saved.
+- [x] Does recording work after a go2rtc restart? Yes, a new clip was recorded about 2 minutes after a restart without changing anything in Apple Home. Motion in the first 2 minutes did not show up as a separate clip, reason unknown, needs a log.
+- [ ] Recordings miss the seconds before the motion. go2rtc tells Apple Home that it keeps 4 seconds (`PrebufferLength: 4000`), but it drops everything until the recording is opened. In two clips the picture was 5-6 seconds later than the clip time.
 - [ ] Which part of 7 and 8 is really needed?
 - [ ] Get a log with `selected recording config` and `DataStream setup`.
-- [ ] Why does the iPhone stay on "Connecting…" after a wrong PIN (5)? The error body is identical to HAP-NodeJS (used by Scrypted and Homebridge). Sending the M2 fields in the same order as HAP-NodeJS made no difference on the iPhone. The remaining difference is in the HTTP headers. To compare: Home Assistant HomeKit Bridge (HAP-python) with a wrong PIN on the same iPhone.
+- [x] Why does the iPhone stay on "Connecting…" after a wrong PIN (5)? Same on the same iPhone (iOS 27.3.1) with an unpaired Homebridge child bridge, so it is not specific to go2rtc. The error reply is also identical to Home Assistant HomeKit Bridge (HAP-python 6.0.1) and has the same body as Homebridge 2.6.0 (HAP-NodeJS 2.4.0). Most likely iOS behaviour.
 - [ ] Apple Home needs a long time to discover the camera again after it was removed. Likely cause: go2rtc only answers mDNS queries and does not announce that the pairing status changed, so Apple Home can keep the old "paired" status in its cache.
+- [ ] During motion the C200 answers every pull at once, so go2rtc sends about 3 requests per second, each on a new connection. Would a short pause make it easier for the camera?
+- [ ] MP4 muxer uses a fixed duration for every AAC frame and ignores gaps in timestamps. Possible reason why audio runs ahead when samples are missing. Not tested.
 - [ ] Why does the camera drop ONVIF connections? Two drops happened 1-2 seconds after an abandoned subscription expired (go2rtc restart, test script). Item 9 should prevent the first case. Not certain: with an older build many subscriptions expired without a drop.
