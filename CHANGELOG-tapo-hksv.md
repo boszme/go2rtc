@@ -12,7 +12,7 @@ Based on `dev` (4ab699f7). Tested with a Tapo C200 (firmware 1.3.17), Home Assis
 | 2 | **ONVIF subscription lost every minute.** `Renew` was sent to the main port, but the camera only accepts it on the subscription port. Renew failed 63 of 63 times before, worked 7 of 7 after. | Yes | 1, `dev` |
 | 3 | **Motion stuck on after a disconnect.** The hold timer was stopped together with the connection. | Yes | 2, `dev` |
 | 4 | **Reconnect delay never reset.** It grew up to 60 seconds and stayed there. | Yes, including a camera reboot | 2, `dev` |
-| 5 | **HomeKit pairing hangs on wrong PIN.** The server closed the connection without an error response. | No, only with the go2rtc HomeKit client | 3, `master` |
+| 5 | **HomeKit pairing hangs on wrong PIN.** The server closed the connection without an error response. Sending the error is not enough for an iPhone (tested), the connection must also stay open for the next attempt. | First part only, second part needs a test | 3, `master` |
 | 6 | **Default PIN changed by accident.** Docs and `master` use `19550224`, `dev` used `27041991`. | No | 4, `dev` |
 | 7 | **HKSV never recorded.** Motion sensor linked to the recording service, AAC codec IDs fixed. Reapplies 9f7660b3 by Sergey Krashevich, which was reverted in 602ac9b0 without a reason. | Yes, clips are recorded | 4, `dev` |
 | 8 | **Selected recording configuration** is empty until Home Hub sets it, instead of a predefined value. | Yes, together with 7 | 4, `dev` |
@@ -29,5 +29,6 @@ Based on `dev` (4ab699f7). Tested with a Tapo C200 (firmware 1.3.17), Home Assis
 - [ ] Does recording work after a go2rtc restart? The selected configuration (8) is not saved.
 - [ ] Which part of 7 and 8 is really needed?
 - [ ] Get a log with `selected recording config` and `DataStream setup`.
-- [ ] Try a wrong PIN (5) on an iPhone.
+- [ ] Try a wrong PIN (5) on an iPhone again, now with the connection kept open.
+- [ ] Apple Home needs a long time to discover the camera again after it was removed. Likely cause: go2rtc only answers mDNS queries and does not announce that the pairing status changed, so Apple Home can keep the old "paired" status in its cache.
 - [ ] Do several ONVIF subscribers make the camera drop connections?
