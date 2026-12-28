@@ -101,12 +101,12 @@ func (s *Server) pairSetup(req *http.Request, rw *bufio.ReadWriter) (id string, 
 	// STEP 2. Response to iPhone
 	plainM2 := struct {
 		State     byte   `tlv8:"6"`
-		PublicKey string `tlv8:"3"`
 		Salt      string `tlv8:"2"`
+		PublicKey string `tlv8:"3"`
 	}{
 		State:     StateM2,
-		PublicKey: string(session.GetB()),
 		Salt:      string(salt),
+		PublicKey: string(session.GetB()),
 	}
 	body, err := tlv8.Marshal(plainM2)
 	if err != nil {
