@@ -42,6 +42,7 @@ type HKSVConsumer struct {
 	log   zerolog.Logger
 
 	// Set by Activate() when HDS session is available
+	audio    bool
 	session  *hds.Session
 	streamID int
 	seqNum   int
@@ -87,11 +88,20 @@ func NewHKSVConsumer(log zerolog.Logger) *HKSVConsumer {
 			Protocol:   "hds",
 			Medias:     medias,
 		},
+		audio:    true,
 		muxer:    &mp4.Muxer{},
 		done:     make(chan struct{}),
 		initDone: make(chan struct{}),
 		log:      log,
 	}
+}
+
+// disableAudio must be called before adding the consumer to a stream.
+func (c *HKSVConsumer) disableAudio() {
+	c.audio = false
+	c.Medias = slices.DeleteFunc(c.Medias, func(media *core.Media) bool {
+		return media.Kind == core.KindAudio
+	})
 }
 
 func (c *HKSVConsumer) AddTrack(media *core.Media, _ *core.Codec, track *core.Receiver) error {

@@ -394,6 +394,13 @@
             "description": "ONVIF device URL for motion detection. If not set, auto-detected from `onvif://` stream sources.",
             "type": "string"
           },
+          "settings": {
+            "description": "Camera settings from the Home app, saved automatically",
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            }
+          },
           "prebuffer": {
             "description": "Keep the last 4 seconds of the stream in memory, so HKSV recordings include the moments before the motion. Requires a permanent connection to the camera while recording is enabled in the Home app.",
             "type": "boolean",

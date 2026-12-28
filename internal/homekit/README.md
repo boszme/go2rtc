@@ -204,6 +204,29 @@ Before you enable it:
 
 The saved part always starts from a keyframe. So it can be longer than 4 seconds, depending on the keyframe interval of the camera.
 
+**Audio in recordings:**
+
+HKSV recordings need AAC audio. Some cameras (ex. Tapo C200) lose audio samples, so the sound can run ahead of the picture. This filter keeps them in sync:
+
+```yaml
+streams:
+  outdoor:
+    - rtsp://user:password@192.168.1.123:554/stream1
+    - ffmpeg:outdoor#audio=aac#raw=-af aresample=async=2000:min_hard_comp=0.5
+```
+
+**Settings from the Home app:**
+
+go2rtc saves camera settings from the Home app (ex. **Record Audio**) to the `settings` section, because the Home app doesn't send them again after a restart. They are removed together with the last pairing. You don't need to edit them.
+
+```yaml
+homekit:
+  outdoor:
+    settings:
+      recording: 1
+      recording_audio: 0  # recordings without audio
+```
+
 **Motion API:**
 
 ```bash

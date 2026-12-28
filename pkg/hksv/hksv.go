@@ -94,13 +94,14 @@ const prebufferRetryDelay = 10 * time.Second
 // Config for creating an HKSV server.
 type Config struct {
 	StreamName      string
-	Pin             string   // HomeKit pairing PIN (e.g., "27041991")
-	Name            string   // mDNS display name (auto-generated if empty)
-	DeviceID        string   // MAC-like device ID (auto-generated if empty)
-	DevicePrivate   string   // ed25519 private key hex (auto-generated if empty)
-	CategoryID      string   // "camera" or "doorbell"
-	Pairings        []string // pre-existing pairings
-	ProxyURL        string   // if set, acts as transparent proxy (no local accessory)
+	Pin             string         // HomeKit pairing PIN (e.g., "27041991")
+	Name            string         // mDNS display name (auto-generated if empty)
+	DeviceID        string         // MAC-like device ID (auto-generated if empty)
+	DevicePrivate   string         // ed25519 private key hex (auto-generated if empty)
+	CategoryID      string         // "camera" or "doorbell"
+	Pairings        []string       // pre-existing pairings
+	Settings        map[string]int // settings from the Home app, saved by SettingsStore
+	ProxyURL        string         // if set, acts as transparent proxy (no local accessory)
 	HKSV            bool
 	MotionMode      string  // "api", "continuous", "detect"
 	MotionThreshold float64 // ratio threshold for "detect" mode (default 2.0)
@@ -110,11 +111,12 @@ type Config struct {
 	Version         string  // for accessory firmware version
 
 	// Dependencies (injected by host)
-	Streams    StreamProvider
-	Store      PairingStore      // optional, nil = no persistence
-	Snapshots  SnapshotProvider  // optional, nil = no snapshots
-	LiveStream LiveStreamHandler // optional, nil = HKSV only (no live streaming)
-	Logger     zerolog.Logger
+	Streams       StreamProvider
+	Store         PairingStore      // optional, nil = no persistence
+	SettingsStore SettingsStore     // optional, nil = no persistence
+	Snapshots     SnapshotProvider  // optional, nil = no snapshots
+	LiveStream    LiveStreamHandler // optional, nil = HKSV only (no live streaming)
+	Logger        zerolog.Logger
 
 	// Network
 	Port uint16 // HAP HTTP port
@@ -150,6 +152,10 @@ type Server struct {
 	continuousMotion bool
 	preparedConsumer *HKSVConsumer
 
+	settings       map[string]int
+	settingsStore  SettingsStore
+	recordingAudio bool // enabled in the Home app
+
 	prebuffer         bool // enabled in the config
 	prebufferActive   bool // recording is enabled in the Home app
 	prebufferStarting bool
@@ -182,6 +188,7 @@ func NewServer(cfg Config) (*Server, error) {
 		motionMode:      cfg.MotionMode,
 		motionThreshold: cfg.MotionThreshold,
 		prebuffer:       cfg.Prebuffer,
+		settingsStore:   cfg.SettingsStore,
 	}
 
 	srv.hap = &hap.Server{
@@ -240,6 +247,12 @@ func NewServer(cfg Config) (*Server, error) {
 		}
 		srv.accessory.Services = filtered
 		srv.accessory.InitIID() // recalculate IIDs
+	}
+
+	srv.loadSettings(cfg.Settings)
+
+	if srv.prebuffer && len(srv.pairings) > 0 && srv.isSettingActive(settingRecording) {
+		srv.setPrebufferActive(true)
 	}
 
 	return srv, nil
@@ -451,7 +464,7 @@ func (s *Server) DelPair(id string) {
 	s.mu.Unlock()
 
 	if !paired {
-		s.setPrebufferActive(false)
+		s.resetSettings()
 	}
 }
 
@@ -597,8 +610,8 @@ func (s *Server) SetCharacteristic(conn net.Conn, aid uint8, iid uint64, value a
 	default:
 		char.Value = value
 
-		if s.prebuffer && s.isRecordingActive(char) {
-			s.setPrebufferActive(isActive(value))
+		if name := s.settingName(char); name != "" {
+			s.updateSetting(name, isActive(value))
 		}
 	}
 }
@@ -709,13 +722,6 @@ func (s *Server) acceptHDS(hapConn *hap.Conn, ln net.Listener, salt string) {
 	}
 }
 
-// isRecordingActive checks if this is the Active characteristic of the recording service.
-// The Home Hub changes it according to the "Stream & Allow Recording" setting.
-func (s *Server) isRecordingActive(char *hap.Character) bool {
-	service := s.accessory.GetService("204") // CameraEventRecordingManagement
-	return service != nil && service.GetCharacter("B0") == char
-}
-
 func isActive(value any) bool {
 	switch v := value.(type) {
 	case bool:
@@ -763,13 +769,19 @@ func (s *Server) startPrebuffer() {
 	s.mu.Unlock()
 
 	for {
-		consumer := NewHKSVConsumer(s.log)
+		consumer := s.newConsumer()
 		consumer.prebuffer = true
 
 		err := s.streams.AddConsumer(s.stream, consumer)
 
 		s.mu.Lock()
 		active := s.prebufferActive
+		if active && err == nil && consumer.audio != s.recordingAudio {
+			s.mu.Unlock()
+			s.streams.RemoveConsumer(s.stream, consumer)
+			_ = consumer.Stop()
+			continue // the setting was changed while the stream was starting
+		}
 		if active && err == nil {
 			s.preparedConsumer = consumer
 		}
@@ -802,7 +814,7 @@ func (s *Server) prepareHKSVConsumer() {
 		return // startPrebuffer will prepare a consumer
 	}
 
-	consumer := NewHKSVConsumer(s.log)
+	consumer := s.newConsumer()
 
 	if err := s.streams.AddConsumer(s.stream, consumer); err != nil {
 		s.log.Debug().Err(err).Str("stream", s.stream).Msg("[hksv] prepare consumer failed")

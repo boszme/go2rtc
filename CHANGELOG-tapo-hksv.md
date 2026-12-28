@@ -19,6 +19,7 @@ Based on `dev` (4ab699f7). Tested with a Tapo C200 (firmware 1.3.17), Home Assis
 | 9 | **ONVIF subscription left on the camera** when go2rtc stops. Now it unsubscribes first (waits 3 seconds at most). Not covered: restart from the web page. | No, only with a simulated camera | 2, `dev` |
 | 10 | **Log spam from ONVIF events.** They were written with a separate logger, so go2rtc printed them for everyone with any `log` setting. During motion this was more than half of the log (5493 of 10000 lines). Useful messages are still in the `homekit` log. | No, only with a simulated camera | 2, `dev` |
 | 11 | **Slow rediscovery.** go2rtc only answered mDNS queries, so other devices could keep the old pairing status in the cache. Now it announces a changed status, and all cameras at start. | No, only on a test network | 3 or separate, `dev` |
+| 13 | **Settings from the Home app were lost after a restart, and Record Audio was ignored.** Now they are saved in the config, and recordings have no audio when Record Audio is off. | No, only with a simulated Home Hub | 4, `dev-1.11.0` |
 
 ## New option
 
@@ -35,8 +36,9 @@ Based on `dev` (4ab699f7). Tested with a Tapo C200 (firmware 1.3.17), Home Assis
 ## Open questions
 
 - [ ] About 25% of the camera audio is missing in recordings, so audio runs ahead of video. Not reproduced with a simulated camera.
-- [x] Does recording work after a go2rtc restart? Yes. Recording started again about 20 seconds after the restart (calculated from fragment numbers) and went on until the motion ended. Apple Home added it to the clip from before the restart. The next motion made a new clip. Home Hub sends the selected configuration again, so there is no need to save it.
-- [ ] **Fix: Record Audio setting is ignored.** go2rtc stores the value (`RecordingAudioActive`, char 226), but always sends audio with the recording. Clips had sound although the setting was most likely off (it is off by default, and a later log shows 0), so Apple Home does not remove it. This is a privacy setting, so go2rtc should not send audio when it is off.
+- [x] Does recording work after a go2rtc restart? Yes. Recording started again about 20 seconds after the restart (calculated from fragment numbers) and went on until the motion ended. Apple Home added it to the clip from before the restart. The next motion made a new clip. Home Hub sends the selected configuration again, but not all settings, see 13.
+- [x] Was Record Audio off in the first clips? No. Apple Home turns it on when the camera is paired. go2rtc forgot it after a restart, so it looked disabled in the Home app. See 13.
+- [ ] Test 13 with a real Home Hub.
 - [ ] Test `prebuffer` (12) with a real Home Hub: does it accept the stored part, and is the clip time right? go2rtc always told Apple Home that it keeps 4 seconds (`PrebufferLength: 4000`), but stored nothing before.
 - [ ] Which part of 7 and 8 is really needed?
 - [x] Log of a recording: motion, `DataStream setup`, `dataSend open` and init segment within 0.6 seconds.

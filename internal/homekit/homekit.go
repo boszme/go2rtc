@@ -29,19 +29,20 @@ import (
 func Init() {
 	var cfg struct {
 		Mod map[string]struct {
-			Pin             string   `yaml:"pin"`
-			Name            string   `yaml:"name"`
-			DeviceID        string   `yaml:"device_id"`
-			DevicePrivate   string   `yaml:"device_private"`
-			CategoryID      string   `yaml:"category_id"`
-			Pairings        []string `yaml:"pairings"`
-			HKSV            bool     `yaml:"hksv"`
-			Motion          string   `yaml:"motion"`
-			MotionThreshold float64  `yaml:"motion_threshold"`
-			MotionHoldTime  float64  `yaml:"motion_hold_time"`
-			OnvifURL        string   `yaml:"onvif_url"`
-			Prebuffer       bool     `yaml:"prebuffer"`
-			Speaker         *bool    `yaml:"speaker"`
+			Pin             string         `yaml:"pin"`
+			Name            string         `yaml:"name"`
+			DeviceID        string         `yaml:"device_id"`
+			DevicePrivate   string         `yaml:"device_private"`
+			CategoryID      string         `yaml:"category_id"`
+			Pairings        []string       `yaml:"pairings"`
+			Settings        map[string]int `yaml:"settings"`
+			HKSV            bool           `yaml:"hksv"`
+			Motion          string         `yaml:"motion"`
+			MotionThreshold float64        `yaml:"motion_threshold"`
+			MotionHoldTime  float64        `yaml:"motion_hold_time"`
+			OnvifURL        string         `yaml:"onvif_url"`
+			Prebuffer       bool           `yaml:"prebuffer"`
+			Speaker         *bool          `yaml:"speaker"`
 		} `yaml:"homekit"`
 	}
 	app.LoadConfig(&cfg)
@@ -94,6 +95,7 @@ func Init() {
 			DevicePrivate:   conf.DevicePrivate,
 			CategoryID:      conf.CategoryID,
 			Pairings:        conf.Pairings,
+			Settings:        conf.Settings,
 			ProxyURL:        proxyURL,
 			HKSV:            conf.HKSV,
 			MotionMode:      motionMode,
@@ -104,6 +106,7 @@ func Init() {
 			Version:         app.Version,
 			Streams:         &go2rtcStreamProvider{},
 			Store:           &go2rtcPairingStore{},
+			SettingsStore:   &go2rtcSettingsStore{},
 			Snapshots:       &go2rtcSnapshotProvider{},
 			LiveStream:      &go2rtcLiveStreamHandler{},
 			Logger:          log,
@@ -196,6 +199,16 @@ func (p *go2rtcStreamProvider) RemoveConsumer(name string, cons core.Consumer) {
 }
 
 // go2rtcPairingStore implements hksv.PairingStore
+type go2rtcSettingsStore struct{}
+
+func (s *go2rtcSettingsStore) SaveSettings(name string, settings map[string]int) error {
+	path := []string{"homekit", name, "settings"}
+	if settings == nil {
+		return app.PatchConfig(path, nil) // remove from the config
+	}
+	return app.PatchConfig(path, settings)
+}
+
 type go2rtcPairingStore struct{}
 
 func (s *go2rtcPairingStore) SavePairings(name string, pairings []string) error {
