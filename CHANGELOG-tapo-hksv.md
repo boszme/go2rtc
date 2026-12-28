@@ -30,6 +30,6 @@ Based on `dev` (4ab699f7). Tested with a Tapo C200 (firmware 1.3.17), Home Assis
 - [ ] Does recording work after a go2rtc restart? The selected configuration (8) is not saved.
 - [ ] Which part of 7 and 8 is really needed?
 - [ ] Get a log with `selected recording config` and `DataStream setup`.
-- [ ] Parked: the iPhone stays on "Connecting…" after a wrong PIN (5). The error reply is identical to Home Assistant HomeKit Bridge (HAP-python 6.0.1), including HTTP headers, and the body is identical to Homebridge 2.6.0 (HAP-NodeJS 2.4.0). Using their M2 field order made no difference on the iPhone. Probably iOS behaviour, not confirmed with a wrong PIN on those bridges.
+- [x] Why does the iPhone stay on "Connecting…" after a wrong PIN (5)? Same on the same iPhone with an unpaired Homebridge child bridge, so it is not specific to go2rtc. The error reply is also identical to Home Assistant HomeKit Bridge (HAP-python 6.0.1) and has the same body as Homebridge 2.6.0 (HAP-NodeJS 2.4.0). Most likely iOS behaviour.
 - [ ] Apple Home needs a long time to discover the camera again after it was removed. Likely cause: go2rtc only answers mDNS queries and does not announce that the pairing status changed, so Apple Home can keep the old "paired" status in its cache.
 - [ ] Why does the camera drop ONVIF connections? Two drops happened 1-2 seconds after an abandoned subscription expired (go2rtc restart, test script). Item 9 should prevent the first case. Not certain: with an older build many subscriptions expired without a drop.
