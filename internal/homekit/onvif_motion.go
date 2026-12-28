@@ -48,6 +48,9 @@ type onvifMotionWatcher struct {
 	// will be cleared even if the camera disconnects.
 	holdTimer *time.Timer
 
+	subMu sync.Mutex
+	sub   onvifPullPoint // active subscription
+
 	done chan struct{}
 	once sync.Once
 }
@@ -76,9 +79,36 @@ func startOnvifMotionWatcher(srv *hksv.Server, onvifURL string, holdTime time.Du
 	return w
 }
 
-// stop shuts down the watcher goroutine.
+// stop shuts down the watcher goroutine and removes the subscription from the camera.
+// It doesn't wait for the pending pull request, because it can take up to pullTimeout.
 func (w *onvifMotionWatcher) stop() {
 	w.once.Do(func() { close(w.done) })
+	w.unsubscribe()
+}
+
+func (w *onvifMotionWatcher) setSubscription(sub onvifPullPoint) {
+	w.subMu.Lock()
+	w.sub = sub
+	w.subMu.Unlock()
+}
+
+// unsubscribe removes the active subscription, it is safe to call it multiple times.
+func (w *onvifMotionWatcher) unsubscribe() {
+	w.subMu.Lock()
+	sub := w.sub
+	w.sub = nil
+	w.subMu.Unlock()
+
+	if sub == nil {
+		return
+	}
+
+	w.log.Trace().Msg("[homekit] onvif motion: unsubscribing")
+	if err := sub.Unsubscribe(); err != nil {
+		w.log.Debug().Err(err).Msg("[homekit] onvif motion: unsubscribe failed")
+		return
+	}
+	w.log.Trace().Msg("[homekit] onvif motion: unsubscribed")
 }
 
 // run is the main loop: create subscription, poll, handle events, reconnect on failure.
@@ -138,10 +168,8 @@ func (w *onvifMotionWatcher) connectAndPoll() error {
 
 	w.reconnectDelay = onvifMinReconnectDelay
 
-	defer func() {
-		w.log.Trace().Msg("[homekit] onvif motion: unsubscribing")
-		_ = sub.Unsubscribe()
-	}()
+	w.setSubscription(sub)
+	defer w.unsubscribe()
 
 	renewInterval := w.subscriptionRenewInterval()
 	renewAt := w.now().Add(renewInterval)

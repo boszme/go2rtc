@@ -158,3 +158,51 @@ func (f *fakeOnvifPullPoint) Unsubscribe() error {
 	f.unsubscribed = true
 	return nil
 }
+
+func TestOnvifMotionWatcherStopUnsubscribesDuringPull(t *testing.T) {
+	sub := &blockingOnvifPullPoint{
+		pulling:      make(chan struct{}),
+		release:      make(chan struct{}),
+		unsubscribed: make(chan struct{}, 10),
+	}
+
+	w := newOnvifMotionWatcher(&hksv.Server{}, "onvif://camera", 30*time.Second, zerolog.Nop())
+	w.newPullPoint = func(string, time.Duration) (onvifPullPoint, error) { return sub, nil }
+
+	exited := make(chan struct{})
+	go func() {
+		w.run()
+		close(exited)
+	}()
+
+	<-sub.pulling
+	w.stop() // must not wait for the pending pull
+
+	if n := len(sub.unsubscribed); n != 1 {
+		t.Fatalf("expected 1 unsubscribe during the pull, got %d", n)
+	}
+
+	close(sub.release)
+	<-exited
+
+	if n := len(sub.unsubscribed); n != 1 {
+		t.Fatalf("expected no second unsubscribe, got %d", n)
+	}
+}
+
+type blockingOnvifPullPoint struct {
+	pulling, release, unsubscribed chan struct{}
+}
+
+func (b *blockingOnvifPullPoint) PullMessages(time.Duration, int) ([]byte, error) {
+	close(b.pulling)
+	<-b.release
+	return nil, io.EOF
+}
+
+func (b *blockingOnvifPullPoint) Renew(time.Duration) error { return nil }
+
+func (b *blockingOnvifPullPoint) Unsubscribe() error {
+	b.unsubscribed <- struct{}{}
+	return nil
+}
