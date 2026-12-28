@@ -1,0 +1,33 @@
+# Tapo C200 + HomeKit Secure Video fixes
+
+Working notes for this branch. Remove this file before opening a pull request.
+
+Based on `dev` (4ab699f7). Tested with a Tapo C200 (firmware 1.3.17), Home Assistant add-on (arm64) and Apple Home.
+
+## Fixed
+
+| # | Change | Tested on real devices | Planned PR |
+|---|--------|------------------------|------------|
+| 1 | **ONVIF motion events ignored.** The parser only accepted `Name` before `Value`, Tapo sends `Value` first. | Yes | 1, `dev` |
+| 2 | **ONVIF subscription lost every minute.** `Renew` was sent to the main port, but the camera only accepts it on the subscription port. Renew failed 63 of 63 times before, worked 7 of 7 after. | Yes | 1, `dev` |
+| 3 | **Motion stuck on after a disconnect.** The hold timer was stopped together with the connection. | Yes | 2, `dev` |
+| 4 | **Reconnect delay never reset.** It grew up to 60 seconds and stayed there. | Yes, including a camera reboot | 2, `dev` |
+| 5 | **HomeKit pairing hangs on wrong PIN.** The server closed the connection without an error response. | No, only with the go2rtc HomeKit client | 3, `master` |
+| 6 | **Default PIN changed by accident.** Docs and `master` use `19550224`, `dev` used `27041991`. | No | 4, `dev` |
+| 7 | **HKSV never recorded.** Motion sensor linked to the recording service, AAC codec IDs fixed. Reapplies 9f7660b3 by Sergey Krashevich, which was reverted in 602ac9b0 without a reason. | Yes, clips are recorded | 4, `dev` |
+| 8 | **Selected recording configuration** is empty until Home Hub sets it, instead of a predefined value. | Yes, together with 7 | 4, `dev` |
+
+## Docs
+
+- Added `motion: onvif`, `onvif_url` and `motion_hold_time`.
+- Replaced the example PIN `12345678`, which is rejected as insecure.
+- Separate AAC and OPUS sources for HKSV, because a shared one can add short silences to recordings.
+
+## Open questions
+
+- [ ] About 25% of the camera audio is missing in recordings, so audio runs ahead of video. Not reproduced with a simulated camera.
+- [ ] Does recording work after a go2rtc restart? The selected configuration (8) is not saved.
+- [ ] Which part of 7 and 8 is really needed?
+- [ ] Get a log with `selected recording config` and `DataStream setup`.
+- [ ] Try a wrong PIN (5) on an iPhone.
+- [ ] Do several ONVIF subscribers make the camera drop connections?
