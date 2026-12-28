@@ -18,6 +18,13 @@ Based on `dev` (4ab699f7). Tested with a Tapo C200 (firmware 1.3.17), Home Assis
 | 8 | **Selected recording configuration** is empty until Home Hub sets it, instead of a predefined value. | Yes, together with 7 | 4, `dev` |
 | 9 | **ONVIF subscription left on the camera** when go2rtc stops. Now it unsubscribes first (waits 3 seconds at most). Not covered: restart from the web page. | No, only with a simulated camera | 2, `dev` |
 | 10 | **Log spam from ONVIF events.** They were written with a separate logger, so go2rtc printed them for everyone with any `log` setting. During motion this was more than half of the log (5493 of 10000 lines). Useful messages are still in the `homekit` log. | No, only with a simulated camera | 2, `dev` |
+| 11 | **Slow rediscovery.** go2rtc only answered mDNS queries, so other devices could keep the old pairing status in the cache. Now it announces a changed status, and all cameras at start. | No, only on a test network | 3 or separate, `dev` |
+
+## New option
+
+| # | Change | Tested on real devices | Planned PR |
+|---|--------|------------------------|------------|
+| 12 | **`prebuffer: true`** for HKSV cameras. Recordings include at least 4 seconds before the motion. Off by default, because it needs a permanent connection to the camera (and permanent `ffmpeg` for transcoded sources). Active only while recording is enabled in the Home app. | No, only with a simulated Home Hub and camera | 5, `dev` |
 
 ## Docs
 
@@ -29,11 +36,11 @@ Based on `dev` (4ab699f7). Tested with a Tapo C200 (firmware 1.3.17), Home Assis
 
 - [ ] About 25% of the camera audio is missing in recordings, so audio runs ahead of video. Not reproduced with a simulated camera.
 - [x] Does recording work after a go2rtc restart? Yes. Recording started again about 20 seconds after the restart (calculated from fragment numbers) and went on until the motion ended. Apple Home added it to the clip from before the restart. The next motion made a new clip. Home Hub sends the selected configuration again, so there is no need to save it.
-- [ ] Recordings miss the seconds before the motion. go2rtc tells Apple Home that it keeps 4 seconds (`PrebufferLength: 4000`), but it stores nothing. In the log the first picture was sent 1.4 seconds after the motion event. A real prebuffer needs a permanent connection to the camera.
+- [ ] Test `prebuffer` (12) with a real Home Hub: does it accept the stored part, and is the clip time right? go2rtc always told Apple Home that it keeps 4 seconds (`PrebufferLength: 4000`), but stored nothing before.
 - [ ] Which part of 7 and 8 is really needed?
 - [x] Log of a recording: motion, `DataStream setup`, `dataSend open` and init segment within 0.6 seconds.
 - [x] Why does the iPhone stay on "Connecting…" after a wrong PIN (5)? Same on the same iPhone (iOS 27.3.1) with an unpaired Homebridge child bridge, so it is not specific to go2rtc. The error reply is also identical to Home Assistant HomeKit Bridge (HAP-python 6.0.1) and has the same body as Homebridge 2.6.0 (HAP-NodeJS 2.4.0). Most likely iOS behaviour.
-- [ ] Apple Home needs a long time to discover the camera again after it was removed. Likely cause: go2rtc only answers mDNS queries and does not announce that the pairing status changed, so Apple Home can keep the old "paired" status in its cache.
+- [ ] Test rediscovery (11): remove the camera from Apple Home and add it again.
 - [ ] During motion the C200 answers every pull at once, so go2rtc sends about 3 requests per second, each on a new connection. Would a short pause make it easier for the camera?
-- [ ] MP4 muxer uses a fixed duration for every AAC frame and ignores gaps in timestamps. Possible reason why audio runs ahead when samples are missing. Not tested.
+- [ ] AAC timestamps from the source are ignored: `aac.RTPDepay` counts frames by itself and the MP4 muxer uses a fixed duration. If audio samples are missing, everything after the gap plays too early. Possible reason for the first question, not tested.
 - [ ] Why does the camera drop ONVIF connections? Two drops happened 1-2 seconds after an abandoned subscription expired (go2rtc restart, test script). Item 9 should prevent the first case. Not certain: with an older build many subscriptions expired without a drop.
