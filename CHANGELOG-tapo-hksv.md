@@ -44,3 +44,9 @@ Based on `dev` (4ab699f7). Tested with a Tapo C200 (firmware 1.3.17), Home Assis
 - [ ] During motion the C200 answers every pull at once, so go2rtc sends about 3 requests per second, each on a new connection. Would a short pause make it easier for the camera?
 - [ ] AAC timestamps from the source are ignored: `aac.RTPDepay` counts frames by itself and the MP4 muxer uses a fixed duration. If audio samples are missing, everything after the gap plays too early. Possible reason for the first question, not tested.
 - [ ] Why does the camera drop ONVIF connections? Two drops happened 1-2 seconds after an abandoned subscription expired (go2rtc restart, test script). Item 9 should prevent the first case. Not certain: with an older build many subscriptions expired without a drop.
+
+## Ideas for later (not part of the planned PRs)
+
+- [ ] **Move the camera from Apple Home.** The Home app has no pan/tilt controls, so it needs normal switches (for example one per position), like Scrypted does. Steps: check ONVIF PTZ and presets on a C200, add PTZ to `pkg/onvif` (go2rtc has none now), add an HTTP API, then optional switches in the HomeKit accessory. Ask AlexxIT first if he wants it in go2rtc.
+- [ ] **Privacy mode switch.** Same idea, but needs the private Tapo API instead of ONVIF.
+- [ ] **Volume.** HomeKit has a volume setting for the microphone and speaker. go2rtc has it commented out for the microphone, and the mute setting is stored but not used. Check first if the Home app shows it. Changing the volume on the camera needs the private Tapo API.
