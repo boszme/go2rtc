@@ -47,6 +47,10 @@ Based on `dev` (4ab699f7). Tested with a Tapo C200 (firmware 1.3.17), Home Assis
 
 ## Ideas for later (not part of the planned PRs)
 
-- [ ] **Move the camera from Apple Home.** The Home app has no pan/tilt controls, so it needs normal switches (for example one per position), like Scrypted does. Steps: check ONVIF PTZ and presets on a C200, add PTZ to `pkg/onvif` (go2rtc has none now), add an HTTP API, then optional switches in the HomeKit accessory. Ask AlexxIT first if he wants it in go2rtc.
-- [ ] **Privacy mode switch.** Same idea, but needs the private Tapo API instead of ONVIF.
-- [ ] **Volume.** HomeKit has a volume setting for the microphone and speaker. go2rtc has it commented out for the microphone, and the mute setting is stored but not used. Check first if the Home app shows it. Changing the volume on the camera needs the private Tapo API.
+Only standard ONVIF, and only after the current fixes. Ask AlexxIT first if he wants it in go2rtc.
+
+- [ ] **Pass motion events on** from the go2rtc ONVIF server, so other apps don't need their own subscription on the camera.
+- [ ] **Pass PTZ commands on** from the go2rtc ONVIF server to the camera. go2rtc has no PTZ now, apps like Frigate talk to the camera directly.
+- [ ] **Switches for camera positions in Apple Home** (needs PTZ). The Home app has no pan/tilt controls.
+
+Decided against: the private Tapo API (volume, privacy mode, siren). It can change with any firmware update and would be hard to maintain in go2rtc. Tapo Control is a better place for it.
