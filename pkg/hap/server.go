@@ -110,7 +110,22 @@ func (s *Server) PairSetup(req *http.Request, rw *bufio.ReadWriter) (id string, 
 	}
 
 	if !session.VerifyClientAuthenticator([]byte(plainM3.Proof)) {
-		err = errors.New("hap: VerifyClientAuthenticator")
+		// STEP 4. Response to iPhone, so it can show the wrong PIN message
+		errorM4 := struct {
+			State byte `tlv8:"6"`
+			Error byte `tlv8:"7"`
+		}{
+			State: StateM4,
+			Error: 2, // kTLVError_Authentication
+		}
+		if body, err = tlv8.Marshal(errorM4); err != nil {
+			return
+		}
+		if err = WriteResponse(rw.Writer, http.StatusOK, MimeTLV8, body); err != nil {
+			return
+		}
+
+		err = errors.New("hap: VerifyClientAuthenticator (wrong PIN)")
 		return
 	}
 
