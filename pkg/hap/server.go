@@ -35,7 +35,23 @@ func (s *Server) ServerPublic() []byte {
 //	return StatusPaired
 //}
 
+var errWrongPin = errors.New("hap: VerifyClientAuthenticator (wrong PIN)")
+
 func (s *Server) PairSetup(req *http.Request, rw *bufio.ReadWriter) (id string, publicKey []byte, err error) {
+	for {
+		id, publicKey, err = s.pairSetup(req, rw)
+		if err != errWrongPin {
+			return
+		}
+
+		// important to keep the connection, so iPhone can show an error and try again
+		if req, err = http.ReadRequest(rw.Reader); err != nil {
+			return "", nil, errWrongPin
+		}
+	}
+}
+
+func (s *Server) pairSetup(req *http.Request, rw *bufio.ReadWriter) (id string, publicKey []byte, err error) {
 	// STEP 1. Request from iPhone
 	var plainM1 struct {
 		State  byte   `tlv8:"6"`
@@ -125,7 +141,7 @@ func (s *Server) PairSetup(req *http.Request, rw *bufio.ReadWriter) (id string, 
 			return
 		}
 
-		err = errors.New("hap: VerifyClientAuthenticator (wrong PIN)")
+		err = errWrongPin
 		return
 	}
 
