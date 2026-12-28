@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.0.10
+
+Built from `d645d3d8` (branch `tapo-hksv-debug`).
+
+- New option `prebuffer: true` for HomeKit cameras: recordings include at least 4 seconds before the motion. Off by default, because go2rtc then stays connected to the camera all the time
+- HomeKit: go2rtc tells the network when a camera is paired or removed, so Apple Home should find it again faster
+- ONVIF: internal messages no longer fill the log
+- HomeKit: pairing data is sent in the original order again, the 0.0.9 test made no difference
+
 ## 0.0.9
 
 Built from `4e58e2b8` (branch `tapo-hksv-debug`).
