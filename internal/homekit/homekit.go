@@ -80,6 +80,10 @@ func Init() {
 			motionMode = "api"
 		}
 
+		if conf.Pin == "" {
+			conf.Pin = "19550224" // default PIN
+		}
+
 		srv, err := hksv.NewServer(hksv.Config{
 			StreamName:      id,
 			Pin:             conf.Pin,
