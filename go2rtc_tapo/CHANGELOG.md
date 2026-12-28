@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.9
+
+Built from `4e58e2b8` (branch `tapo-hksv-debug`).
+
+- HomeKit test: pairing data is sent in the same order as Scrypted and Homebridge, to see if the iPhone then shows an error for a wrong PIN
+- ONVIF: go2rtc removes its motion subscription from the camera when the app stops
+
 ## 0.0.8
 
 Built from `c2d2e82f` (branch `tapo-hksv-debug`).
