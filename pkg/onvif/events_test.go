@@ -291,3 +291,16 @@ func TestParseMotionEvents_ValueBeforeName(t *testing.T) {
 		}
 	}
 }
+
+func TestResolveEventAddress_SameHostOtherPort(t *testing.T) {
+	// Tapo C200 serves each subscription on a separate port
+	u, _ := url.Parse("onvif://192.168.1.50:2020")
+	client := &Client{url: u}
+
+	got := client.resolveEventAddress("http://192.168.1.50:1025/event-1025_1025")
+	want := "http://192.168.1.50:1025/event-1025_1025"
+
+	if got != want {
+		t.Fatalf("unexpected resolved address: got %q want %q", got, want)
+	}
+}
