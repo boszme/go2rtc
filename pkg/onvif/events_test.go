@@ -199,7 +199,7 @@ func TestParseMotionEvents_MotionRegionDetector(t *testing.T) {
 }
 
 func TestParseMotionEvents_MultipleNotifications(t *testing.T) {
-	// Multiple notifications: first motion=true, then motion=false. Should return last.
+	// Multiple notifications: first motion=true, then motion=false. Short motion should not be lost.
 	xml := `<?xml version="1.0" encoding="UTF-8"?>
 <env:Envelope xmlns:env="http://www.w3.org/2003/05/soap-envelope">
 <env:Body>
@@ -234,8 +234,8 @@ func TestParseMotionEvents_MultipleNotifications(t *testing.T) {
 	if !found {
 		t.Fatal("expected found=true")
 	}
-	if motion {
-		t.Fatal("expected motion=false (last notification)")
+	if !motion {
+		t.Fatal("expected motion=true (short motion)")
 	}
 }
 

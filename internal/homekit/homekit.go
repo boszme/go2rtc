@@ -135,7 +135,7 @@ func Init() {
 				}
 				log.Info().Str("stream", id).Str("onvif_url", onvifURL).
 					Dur("hold_time", holdTime).Msg("[homekit] starting ONVIF motion watcher")
-				shell.OnExit(startOnvifMotionWatcher(srv, onvifURL, holdTime, log).stop)
+				shell.OnExit(startOnvifMotionWatcher(srv, onvifURL, holdTime, log.With().Str("stream", id).Logger()).stop)
 			}
 		}
 

@@ -191,9 +191,11 @@ func ParseMotionEvents(b []byte) (motion bool, found bool) {
 		}
 
 		val := strings.ToLower(valueMatch[1])
-		motion = val == "true" || val == "1"
 		found = true
-		// Use the last motion event if multiple are present.
+		// A short motion can start and end in the same response, so it should not be lost.
+		if val == "true" || val == "1" {
+			motion = true
+		}
 	}
 
 	return motion, found
