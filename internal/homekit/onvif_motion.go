@@ -1,6 +1,8 @@
 package homekit
 
 import (
+	"errors"
+	"io"
 	"strings"
 	"sync"
 	"time"
@@ -14,6 +16,7 @@ const (
 	onvifSubscriptionTimeout = 60 * time.Second
 	onvifPullTimeout         = 30 * time.Second
 	onvifMessageLimit        = 10
+	onvifPollDelay           = 750 * time.Millisecond // same as in the Home Assistant
 	onvifRenewMargin         = 10 * time.Second
 	onvifMinReconnectDelay   = 5 * time.Second
 	onvifMaxReconnectDelay   = 60 * time.Second
@@ -41,6 +44,7 @@ type onvifMotionWatcher struct {
 	pullTimeout         time.Duration
 	renewMargin         time.Duration
 	messageLimit        int
+	pollDelay           time.Duration
 
 	// reconnectDelay grows after each failed connection and resets after a successful one.
 	reconnectDelay time.Duration
@@ -67,6 +71,7 @@ func newOnvifMotionWatcher(srv *hksv.Server, onvifURL string, holdTime time.Dura
 		pullTimeout:         onvifPullTimeout,
 		renewMargin:         onvifRenewMargin,
 		messageLimit:        onvifMessageLimit,
+		pollDelay:           onvifPollDelay,
 		reconnectDelay:      onvifMinReconnectDelay,
 		done:                make(chan struct{}),
 	}
@@ -178,8 +183,17 @@ func (w *onvifMotionWatcher) connectAndPoll() error {
 		Msg("[homekit] onvif motion: subscription renew scheduled")
 
 	pollCount := 0
+	closed := false
 
 	for {
+		// Some cameras answer at once, so don't overload them with requests.
+		if pollCount > 0 || closed {
+			select {
+			case <-time.After(w.pollDelay):
+			case <-w.done:
+			}
+		}
+
 		select {
 		case <-w.done:
 			w.log.Debug().Int("polls", pollCount).
@@ -204,6 +218,15 @@ func (w *onvifMotionWatcher) connectAndPoll() error {
 			Int("poll", pollCount+1).Msg("[homekit] onvif motion: pulling messages")
 
 		b, err := sub.PullMessages(pullTimeout, w.messageLimit)
+		if errors.Is(err, io.EOF) {
+			// Some cameras (ex. Tapo C200 hardware 3.0) close the connection if there are
+			// no messages, but the subscription is still active. If it is not, Renew will fail.
+			if !closed {
+				closed = true
+				w.log.Debug().Msg("[homekit] onvif motion: camera closes connection if there are no messages")
+			}
+			continue
+		}
 		if err != nil {
 			w.log.Debug().Err(err).Int("polls", pollCount).
 				Msg("[homekit] onvif motion: pull messages failed")
