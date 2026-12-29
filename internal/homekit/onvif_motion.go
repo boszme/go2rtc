@@ -258,7 +258,12 @@ func (w *onvifMotionWatcher) connectAndPoll() error {
 			// Do NOT clear immediately — let the hold timer handle it.
 			// This ensures motion stays active for at least holdTime,
 			// giving the Home Hub enough time to open the DataStream.
-			w.log.Debug().Msg("[homekit] onvif motion: camera reported clear, waiting for hold timer")
+			if w.srv.MotionDetected() {
+				w.log.Debug().Msg("[homekit] onvif motion: camera reported clear, waiting for hold timer")
+			} else {
+				// The start of the motion was not received, probably because it was too short.
+				w.log.Debug().Str("body", string(b)).Msg("[homekit] onvif motion: camera reported clear without motion")
+			}
 		}
 	}
 }

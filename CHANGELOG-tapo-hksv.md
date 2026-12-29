@@ -21,7 +21,7 @@ Based on `dev` (4ab699f7). Tested with a Tapo C200 (firmware 1.3.17), Home Assis
 | 11 | **Slow rediscovery.** go2rtc only answered mDNS queries, so other devices could keep the old pairing status in the cache. Now it announces a changed status, and all cameras at start. | No, only on a test network | 3 or separate, `dev` |
 | 13 | **Settings from the Home app were lost after a restart, and Record Audio was ignored.** Now they are saved in the config, and recordings have no audio when Record Audio is off. | No, only with a simulated Home Hub | 4, `dev-1.11.0` |
 | 14 | **ONVIF motion with Tapo C200 hardware 3.0 (firmware 1.9.2).** The camera closes the connection if there are no messages. go2rtc made a new subscription every 5 seconds (1937 times in 82 minutes with two cameras) and saw only motion that was active at that moment. Now it keeps the subscription and asks again after 0.75 seconds, same as Home Assistant. Also limits requests to cameras which answer at once. | Yes: no reconnects in 3 hours with two cameras | 1 or 2, `dev-1.11.0` |
-| 15 | **Short motion was lost** if it started and ended in the same ONVIF response, because only the last event was used. More visible after 14 (25 times in 3 hours). | No, only tests | 1, `dev-1.11.0` |
+| 15 | **Short motion was lost** if it started and ended in the same ONVIF response, because only the last event was used. | No, only tests. Not seen on the C200 yet | separate, `dev-1.11.0` |
 
 ## New option
 
@@ -41,6 +41,8 @@ Based on `dev` (4ab699f7). Tested with a Tapo C200 (firmware 1.3.17), Home Assis
 - [x] Does recording work after a go2rtc restart? Yes. Recording started again about 20 seconds after the restart (calculated from fragment numbers) and went on until the motion ended. Apple Home added it to the clip from before the restart. The next motion made a new clip. Home Hub sends the selected configuration again, but not all settings, see 13.
 - [x] Was Record Audio off in the first clips? No. Apple Home turns it on when the camera is paired. go2rtc forgot it after a restart, so it looked disabled in the Home app. See 13.
 - [ ] Test 13 with a real Home Hub.
+- [ ] C200 hardware 3.0 sometimes reports the end of a motion without the start (21 times in 3.5 hours with two cameras, against 42 detected motions), also with 15. Maybe the camera keeps only the latest state, so motion shorter than the 0.75 seconds between requests is lost. The full response is now in the debug log.
+- [ ] The C200 hardware 2.0 closes its event port 12-15 seconds after go2rtc restarts (2 of 2 restarts), although go2rtc unsubscribes on exit. It recovers after 5 seconds. So 9 may not be the reason for the drops.
 - [ ] Test `prebuffer` (12) with a real Home Hub: does it accept the stored part, and is the clip time right? go2rtc always told Apple Home that it keeps 4 seconds (`PrebufferLength: 4000`), but stored nothing before.
 - [ ] Which part of 7 and 8 is really needed?
 - [x] Log of a recording: motion, `DataStream setup`, `dataSend open` and init segment within 0.6 seconds.
