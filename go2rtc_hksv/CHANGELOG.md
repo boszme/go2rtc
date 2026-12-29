@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.11.0-hksv.3
+
+Our changes:
+
+- Fix lost ONVIF motion if it starts and ends in the same response
+
+Built from our [242f4292](https://github.com/boszme/go2rtc/commit/242f4292e639fb3918a922a9dd0c0e5d2eb2270c) and go2rtc [d9f8b7ab](https://github.com/AlexxIT/go2rtc/commit/d9f8b7ab499831d312135a34bd5ed6d03cd776dc).
+
 ## 1.11.0-hksv.2
 
 Our changes:
