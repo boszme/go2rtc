@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.11.0-hksv.4
+
+Our changes:
+
+- Log ONVIF response if motion end comes without start
+
+Built from our [23cc8305](https://github.com/boszme/go2rtc/commit/23cc830554060ba9e21cd34f5069b9e2219939ee) and go2rtc [d9f8b7ab](https://github.com/AlexxIT/go2rtc/commit/d9f8b7ab499831d312135a34bd5ed6d03cd776dc).
+
 ## 1.11.0-hksv.3
 
 Our changes:
