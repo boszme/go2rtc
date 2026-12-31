@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.11.0-hksv.5
+
+Changes in go2rtc:
+
+- Support HTTPS transport for ISAPI on port 443
+
+Built from our [23cc8305](https://github.com/boszme/go2rtc/commit/23cc830554060ba9e21cd34f5069b9e2219939ee) and go2rtc [8d505ade](https://github.com/AlexxIT/go2rtc/commit/8d505ade6bcfcea618ed058e17149c21024bb82f).
+
 ## 1.11.0-hksv.4
 
 Our changes:
