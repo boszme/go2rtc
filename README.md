@@ -28,6 +28,6 @@ The app replaces the official go2rtc app, see [DOCS.md](go2rtc_hksv/DOCS.md).
 
 ## Updates
 
-Every day [a workflow](.github/workflows/update.yml) merges the latest go2rtc `master` with our changes, runs all unit tests and publishes a new version if something changed. If the merge or a test fails, nothing is published.
+Every day [a workflow](.github/workflows/update.yml) merges the latest go2rtc release with our changes, runs all unit tests and publishes a new version if something changed. If the merge or a test fails, nothing is published.
 
 The binaries are built by GitHub. Every release has the exact source code attached.

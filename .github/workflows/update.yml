@@ -47,10 +47,10 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Merge the latest go2rtc
+      - name: Merge the latest go2rtc release
         id: merge
         working-directory: src
-        run: ../app/scripts/merge.sh >> "$GITHUB_OUTPUT"
+        run: ../app/scripts/merge.sh ../app/go2rtc_hksv/.source >> "$GITHUB_OUTPUT"
 
       - name: Get version
         id: info
